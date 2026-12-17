@@ -27,7 +27,7 @@ internal suspend fun copyPickedVideo(context: Context, uri: Uri, destination: Fi
     destination
 }
 
-internal suspend fun fetchVideo(url: String, folder: File, stem: String, onProgress: (Float) -> Unit): File {
+internal suspend fun fetchVideo(url: String, folder: File, stem: String, concurrentFragments: Int = 2, onProgress: (Float) -> Unit): File {
     require(url.startsWith("https://") || url.startsWith("http://")) { "Enter a valid https:// or http:// link." }
     folder.mkdirs()
     val outputPattern = File(folder, "$stem.%(ext)s").absolutePath
@@ -36,7 +36,7 @@ internal suspend fun fetchVideo(url: String, folder: File, stem: String, onProgr
         addOption("--no-playlist")
         addOption("--retries", "2")
         addOption("--fragment-retries", "2")
-        addOption("--concurrent-fragments", "2")
+        addOption("--concurrent-fragments", concurrentFragments.coerceIn(1, 4).toString())
         addOption("-f", "bestvideo+bestaudio/best")
         addOption("--merge-output-format", "mp4")
     }
