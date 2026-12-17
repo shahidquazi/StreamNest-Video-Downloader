@@ -5,11 +5,14 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -18,6 +21,24 @@ import kotlin.coroutines.coroutineContext
  * Sampling at 12 fps trades speed against motion smoothness. Static backgrounds
  * generally look better; moving shots may show temporal flicker.
  */
+private suspend fun runAiFfmpeg(args: List<String>, stage: String): Unit =
+    suspendCancellableCoroutine { continuation ->
+        try {
+            FFmpegKit.executeWithArgumentsAsync(args.toTypedArray(), { session ->
+                if (ReturnCode.isSuccess(session.returnCode)) {
+                    if (continuation.isActive) continuation.resume(Unit)
+                } else if (continuation.isActive) {
+                    continuation.resumeWithException(IllegalStateException(
+                        "$stage failed: ${session.output.orEmpty().takeLast(180)}"
+                    ))
+                }
+            }, null, null)
+            continuation.invokeOnCancellation { FFmpegKit.cancel() }
+        } catch (error: Exception) {
+            if (continuation.isActive) continuation.resumeWithException(error)
+        }
+    }
+
 internal suspend fun neuralInpaintVideo(
     input: File,
     modelFile: File,
@@ -43,6 +64,12 @@ internal suspend fun neuralInpaintVideo(
     require(duration <= 180.0) {
         "AI frame-by-frame export currently supports clips up to 3 minutes. Trim the video first."
     }
+    // Keep enough room for extracted frames + painted frames + encoded MP4.
+    // Refuse before allocating a large amount of temporary disk space.
+    val estimatedBytes = kotlin.math.ceil(duration * 12.0).toLong() * 600_000L + 120_000_000L
+    require(folder.usableSpace > estimatedBytes) {
+        "Not enough free storage for AI processing. Free storage or trim the video."
+    }
     output.parentFile?.mkdirs()
     output.delete()
     try {
@@ -50,10 +77,7 @@ internal suspend fun neuralInpaintVideo(
         val extract = listOf("-hide_banner", "-y", "-i", input.absolutePath,
             "-vf", "fps=12,scale=512:512:force_original_aspect_ratio=decrease",
             "-vsync", "0", File(sourceFrames, "frame_%06d.png").absolutePath)
-        val extractSession = FFmpegKit.executeWithArguments(extract.toTypedArray())
-        check(ReturnCode.isSuccess(extractSession.returnCode)) {
-            "AI frame extraction failed: ${extractSession.output.orEmpty().takeLast(160)}"
-        }
+        runAiFfmpeg(extract, "AI frame extraction")
         val frames = sourceFrames.listFiles().orEmpty().sortedBy { it.name }
         check(frames.isNotEmpty()) { "No video frames were extracted." }
         onProgress(6f)
@@ -88,10 +112,7 @@ internal suspend fun neuralInpaintVideo(
             "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k",
             "-ar", "48000", "-ac", "2",
             "-shortest", "-movflags", "+faststart", output.absolutePath)
-        val encSession = FFmpegKit.executeWithArguments(encode.toTypedArray())
-        check(ReturnCode.isSuccess(encSession.returnCode)) {
-            "AI video encoding failed: ${encSession.output.orEmpty().takeLast(160)}"
-        }
+        runAiFfmpeg(encode, "AI video encoding")
         verifyEditorCompatibleMp4(output, requireAudio = false)
         onProgress(100f)
     } catch (e: Exception) {
