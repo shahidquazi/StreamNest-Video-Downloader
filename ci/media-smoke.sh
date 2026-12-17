@@ -29,3 +29,20 @@ ffmpeg -hide_banner -loglevel error -y -i "$tmp/output.mp4" -vn -c:a pcm_s16le "
 test -s "$tmp/audio.mp3"
 test -s "$tmp/audio.wav"
 echo "PASS: FFmpeg filter chain, H.264 + AAC output, 60 FPS and MP3/WAV extraction"
+
+# Verify the same two-point brightness expression used by the Android editor.
+ffmpeg -hide_banner -loglevel error -y -i "$tmp/input.mp4" \
+  -vf "eq=brightness='0.0+0.15*min(t\\,2.000000)/2.000000':contrast=1:saturation=1:eval=frame,format=yuv420p" \
+  -c:v libx264 -preset ultrafast -c:a aac -movflags +faststart "$tmp/keyframed.mp4"
+test -s "$tmp/keyframed.mp4"
+ffmpeg -hide_banner -loglevel error -i "$tmp/keyframed.mp4" -f null -
+video_codec="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$tmp/keyframed.mp4")"
+test "$video_codec" = "h264"
+
+# Speed and trim smoke check: 1 second of original content at 2x speed.
+ffmpeg -hide_banner -loglevel error -y -i "$tmp/input.mp4" -t 1 \
+  -vf "setpts=PTS/2,format=yuv420p" -af "atempo=2.0" \
+  -c:v libx264 -preset ultrafast -c:a aac -movflags +faststart "$tmp/speed.mp4"
+test -s "$tmp/speed.mp4"
+ffmpeg -hide_banner -loglevel error -i "$tmp/speed.mp4" -f null -
+echo "PASS: brightness keyframe filter and speed-adjusted MP4 decode"
