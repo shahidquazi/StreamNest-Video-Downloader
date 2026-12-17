@@ -532,6 +532,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var vflip by remember { mutableStateOf(false) }
     var mute by remember { mutableStateOf(false) }
     var brightness by remember { mutableFloatStateOf(if (enhancer) 0.04f else 0f) }
+    var brightnessKeyframesEnabled by remember { mutableStateOf(false) }
+    var brightnessKeyframeEnd by remember { mutableFloatStateOf(0f) }
     var contrast by remember { mutableFloatStateOf(if (enhancer) 1.08f else 1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
     var sharpen by remember { mutableFloatStateOf(0f) }
@@ -593,7 +595,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette,
         exportFps, audioVolume.toDouble(), fadeIn.toDouble(),
         temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont,
-        stabilize, interpolateFrames, videoFadeIn.toDouble(), videoFadeOut.toDouble()
+        stabilize, interpolateFrames, videoFadeIn.toDouble(), videoFadeOut.toDouble(),
+        if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -614,6 +617,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         temperature = value.temperature.toFloat(); tint = value.tint.toFloat(); gamma = value.gamma.toFloat(); effect = value.effect
         stabilize = value.stabilize; interpolateFrames = value.interpolateFrames
         videoFadeIn = value.videoFadeInSeconds.toFloat(); videoFadeOut = value.videoFadeOutSeconds.toFloat()
+        brightnessKeyframesEnabled = value.endBrightnessKeyframe != null
+        brightnessKeyframeEnd = value.endBrightnessKeyframe?.toFloat() ?: 0f
     }
     val currentEdit = captureEdit()
     LaunchedEffect(currentEdit) {
@@ -852,6 +857,23 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     SliderSetting("Fade in", videoFadeIn, 0f..5f, { videoFadeIn = it }, accent, "%.1fs".format(videoFadeIn))
                     SliderSetting("Fade out", videoFadeOut, 0f..5f, { videoFadeOut = it }, accent, "%.1fs".format(videoFadeOut))
                     Text("Fade keyframes apply to the rendered output. Full multi-track keyframe editing is not available yet.", fontSize = 10.sp, color = Quiet)
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Brightness keyframes", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Switch(brightnessKeyframesEnabled, { brightnessKeyframesEnabled = it })
+                    }
+                    Text("Two-point timeline · smooth change from clip start to clip end. Render preview to verify.", fontSize = 10.sp, color = Quiet)
+                    if (brightnessKeyframesEnabled) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("◉ START  ${"%.2f".format(brightness)}", fontSize = 10.sp, color = accent)
+                            Text("END  ${"%.2f".format(brightnessKeyframeEnd)} ◉", fontSize = 10.sp, color = accent)
+                        }
+                        SliderSetting("End brightness", brightnessKeyframeEnd, -0.3f..0.3f, { brightnessKeyframeEnd = it }, accent, "%.2f".format(brightnessKeyframeEnd))
+                        Text("This is a two-point brightness animation, not a multi-track keyframe editor.", color = Quiet, fontSize = 9.sp)
+                    }
                 }
             }
             item { SliderSetting("Brightness", brightness, -0.3f..0.3f, { brightness = it }, accent, "%.2f".format(brightness)); SliderSetting("Contrast", contrast, 0.6f..1.5f, { contrast = it }, accent, "%.2f".format(contrast)); SliderSetting("Saturation", saturation, 0f..1.8f, { saturation = it }, accent, "%.2f".format(saturation)); SliderSetting("Sharpen", sharpen, 0f..1f, { sharpen = it }, accent, "%.2f".format(sharpen)) }
