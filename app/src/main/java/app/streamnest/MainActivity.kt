@@ -561,6 +561,47 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+
+    // Remember concrete edit configurations rather than UI events, so undo/redo also
+    // restores linked settings such as crop and the selected patch rectangle.
+    var undoHistory by remember { mutableStateOf(listOf<EditSettings>()) }
+    var redoHistory by remember { mutableStateOf(listOf<EditSettings>()) }
+    var lastEdit by remember { mutableStateOf<EditSettings?>(null) }
+    var restoringEdit by remember { mutableStateOf(false) }
+    fun captureEdit(): EditSettings = EditSettings(
+        start.toDoubleOrNull() ?: 0.0, end.toDoubleOrNull(), rotate, hflip, vflip, mute,
+        brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(),
+        cropAspect, watermark && patchRegion,
+        regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight),
+        regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(),
+        compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition,
+        overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette
+    )
+    fun restoreEdit(value: EditSettings) {
+        start = value.startSeconds.toString()
+        end = value.endSeconds?.toString().orEmpty()
+        rotate = value.rotation; hflip = value.flipHorizontal; vflip = value.flipVertical; mute = value.mute
+        brightness = value.brightness.toFloat(); contrast = value.contrast.toFloat()
+        saturation = value.saturation.toFloat(); sharpen = value.sharpen.toFloat()
+        cropAspect = value.cropAspect; patchRegion = value.patchRegion
+        regionWidth = value.regionWidth.toFloat(); regionHeight = value.regionHeight.toFloat()
+        regionX = (value.regionX / (1.0 - value.regionWidth)).toFloat().coerceIn(0f, 1f)
+        regionY = (value.regionY / (1.0 - value.regionHeight)).toFloat().coerceIn(0f, 1f)
+        resolution = value.outputHeight; speed = value.speed.toFloat(); compression = value.crf.toFloat()
+        overlayText = value.overlayText; overlayColor = value.overlayColor
+        overlaySize = value.overlaySize.toFloat(); overlayPosition = value.overlayPosition
+        overlayStart = value.overlayStart.toString(); overlayEnd = value.overlayEnd?.toString().orEmpty()
+        denoise = value.denoise; vignette = value.vignette
+    }
+    val currentEdit = captureEdit()
+    LaunchedEffect(currentEdit) {
+        if (!restoringEdit) {
+            lastEdit?.let { previous -> undoHistory = (undoHistory + previous).takeLast(30); redoHistory = emptyList() }
+        }
+        lastEdit = currentEdit
+        restoringEdit = false
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) scope.launch { try { source = copyPickedVideo(context, uri, File(context.cacheDir, "edit-source-${System.nanoTime()}.mp4")); error = "" } catch (e: Exception) { error = e.localizedMessage.orEmpty() } } }
 
     LaunchedEffect(initialUrl) { if (initialUrl.isNotBlank() && source == null) { busy = true; message = "Preparing linked video…"; try { source = fetchVideo(initialUrl, File(context.cacheDir, "linked-${System.nanoTime()}"), "source") { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }; message = "Video ready" } catch (e: Exception) { error = friendlyError(e.localizedMessage.orEmpty()); message = "Could not prepare video" } finally { busy = false } } }
@@ -613,6 +654,34 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         }
                     }
                 } else LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val previous = undoHistory.lastOrNull()
+                            if (previous != null) {
+                                lastEdit?.let { redoHistory = (redoHistory + it).takeLast(30) }
+                                undoHistory = undoHistory.dropLast(1)
+                                restoringEdit = true
+                                restoreEdit(previous)
+                            }
+                        },
+                        enabled = undoHistory.isNotEmpty() && !busy, modifier = Modifier.weight(1f)
+                    ) { Icon(Icons.Filled.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Undo") }
+                    OutlinedButton(
+                        onClick = {
+                            val next = redoHistory.lastOrNull()
+                            if (next != null) {
+                                lastEdit?.let { undoHistory = (undoHistory + it).takeLast(30) }
+                                redoHistory = redoHistory.dropLast(1)
+                                restoringEdit = true
+                                restoreEdit(next)
+                            }
+                        },
+                        enabled = redoHistory.isNotEmpty() && !busy, modifier = Modifier.weight(1f)
+                    ) { Icon(Icons.Filled.Redo, null, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp)); Text("Redo") }
+                }
             }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(start, { start = it }, Modifier.weight(1f).height(60.dp), label = { Text("Start (sec)", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true); OutlinedTextField(end, { end = it }, Modifier.weight(1f).height(60.dp), label = { Text("End (sec)", fontSize = 11.sp) }, placeholder = { Text("Full video", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
