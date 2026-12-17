@@ -43,6 +43,7 @@ import java.util.Locale
 internal fun MultiTrackTimeline(
     timeline: TimelineSequence,
     brightness: Float,
+    audioVolume: Float,
     onTimelineChange: (TimelineSequence) -> Unit,
 ) {
     val lanes = listOf(
@@ -53,7 +54,12 @@ internal fun MultiTrackTimeline(
         Triple("EFFECT", TrackType.EFFECT, Color(0xFFE6A525))
     ).filter { it.first != "MUSIC" || timeline.clips.any { c -> c.id == "background-music" } }
     var selectedClipId by remember { mutableStateOf("color-effects") }
-    val keyframeClip = timeline.clips.firstOrNull { it.id == "color-effects" }
+    val keyframeClip = timeline.clips.firstOrNull {
+        it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio")
+    }
+    val keyframeValue = if (selectedClipId == "source-audio")
+        audioVolume.toDouble().coerceIn(0.0, 2.0)
+    else brightness.toDouble().coerceIn(-0.3, 0.3)
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
         .background(Color.White).padding(12.dp),
@@ -116,8 +122,7 @@ internal fun MultiTrackTimeline(
             OutlinedButton(
                 onClick = {
                     if (keyframeClip != null) {
-                        val changed = keyframeClip.setKeyframe(timeline.playheadSeconds,
-                            brightness.toDouble().coerceIn(-0.3, 0.3))
+                        val changed = keyframeClip.setKeyframe(timeline.playheadSeconds, keyframeValue)
                         onTimelineChange(timeline.update(changed))
                         selectedClipId = changed.id
                     }
@@ -134,7 +139,7 @@ internal fun MultiTrackTimeline(
                 modifier = Modifier.weight(1f)
             ) { Text("− Keyframe", fontSize = 10.sp) }
         }
-        Text("Select a time, adjust Brightness, then tap + Keyframe. Export uses the effect lane.",
+        Text("Select VIDEO effects or AUDIO lane, adjust Brightness or Audio volume, then tap + Keyframe.",
             fontSize = 9.sp, color = Color(0xFF68798B))
     }
 }
