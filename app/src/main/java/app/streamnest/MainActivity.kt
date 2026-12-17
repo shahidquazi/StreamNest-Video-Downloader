@@ -760,7 +760,11 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     if (showEditedPreview && previewResult?.exists() == true) {
                         LocalVideoPreview(previewResult!!)
                     } else {
-                        LiveColorVideoPreview(source!!, brightness, contrast, saturation, temperature, tint, effect)
+                        if (android.os.Build.VERSION.SDK_INT >= 29) {
+                            LiveColorVideoPreview(source!!, brightness, contrast, saturation, temperature, tint, effect)
+                        } else {
+                            LocalVideoPreview(source!!)
+                        }
                     }
                     if (watermark && patchRegion && !showEditedPreview) Canvas(
                         modifier = Modifier.fillMaxSize()
