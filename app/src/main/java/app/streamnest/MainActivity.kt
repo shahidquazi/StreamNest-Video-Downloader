@@ -543,6 +543,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var audioFormat by remember { mutableStateOf("mp3") }
     var overlayText by remember { mutableStateOf("") }
     var overlayColor by remember { mutableStateOf("white") }
+    var overlayFont by remember { mutableStateOf("Sans") }
     var overlaySize by remember { mutableFloatStateOf(36f) }
     var overlayPosition by remember { mutableStateOf("Bottom") }
     var overlayStart by remember { mutableStateOf("0") }
@@ -587,7 +588,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition,
         overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette,
         exportFps, audioVolume.toDouble(), fadeIn.toDouble(),
-        temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect
+        temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -600,7 +601,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         regionX = (value.regionX / (1.0 - value.regionWidth)).toFloat().coerceIn(0f, 1f)
         regionY = (value.regionY / (1.0 - value.regionHeight)).toFloat().coerceIn(0f, 1f)
         resolution = value.outputHeight; speed = value.speed.toFloat(); compression = value.crf.toFloat()
-        overlayText = value.overlayText; overlayColor = value.overlayColor
+        overlayText = value.overlayText; overlayColor = value.overlayColor; overlayFont = value.overlayFont
         overlaySize = value.overlaySize.toFloat(); overlayPosition = value.overlayPosition
         overlayStart = value.overlayStart.toString(); overlayEnd = value.overlayEnd?.toString().orEmpty()
         denoise = value.denoise; vignette = value.vignette
@@ -686,6 +687,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             .background(Color.Black.copy(alpha = .28f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 3.dp),
                             color = textColor, fontWeight = FontWeight.Bold,
+                            fontFamily = when (overlayFont) { "Serif" -> androidx.compose.ui.text.font.FontFamily.Serif; "Mono" -> androidx.compose.ui.text.font.FontFamily.Monospace; else -> androidx.compose.ui.text.font.FontFamily.SansSerif },
                             fontSize = overlaySize.coerceIn(16f, 96f).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -841,6 +843,11 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             FilterChip(overlayPosition == position, { overlayPosition = position }, label = { Text(position, fontSize = 9.sp) })
                         }
                     }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Sans", "Bold", "Serif", "Mono").forEach { family ->
+                            FilterChip(overlayFont == family, { overlayFont = family }, label = { Text(family, fontSize = 10.sp) })
+                        }
+                    }
                     SliderSetting("Text size", overlaySize, 16f..96f, { overlaySize = it }, accent, overlaySize.toInt().toString())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(overlayStart, { overlayStart = it }, Modifier.weight(1f), label = { Text("Text starts (sec)", fontSize = 10.sp) }, singleLine = true)
@@ -906,7 +913,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                         regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(),
                                         regionHeight.toDouble(), 480, speed.toDouble(), 28, overlayText,
                                         overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0,
-                                        overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect)
+                                        overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont)
                                     withContext(Dispatchers.IO) { editVideo(input, out, opts) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } } }
                                     previewResult?.delete()
                                     previewResult = out
@@ -931,7 +938,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 val out = File(output, "${nextMediaStem(output)}.mp4")
                 busy = true; error = ""; progress = 0f; message = "Preparing export…"
                 scope.launch { try {
-                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect)
+                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont)
                     withContext(Dispatchers.IO) { editVideo(input, out, settings) { value -> scope.launch(Dispatchers.Main) { progress = value / 100f; message = "Rendering · ${value.toInt()}%" } } }
                     withContext(Dispatchers.IO) { publishMedia(context, out, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }; progress = 1f; message = "Export complete · ${out.length().toHumanSize()}"; onComplete()
                 } catch (e: Exception) { out.delete(); error = e.localizedMessage ?: "Export failed"; message = "Export failed" } finally { busy = false } }
