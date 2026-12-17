@@ -238,11 +238,14 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         "1:1" -> filters += "crop='min(iw,ih)':'min(iw,ih)'"
         "4:5" -> filters += "crop='min(iw,ih*0.8)':'min(ih,iw*1.25)'"
     }
-    if (settings.overlayText.isNotBlank()) {
-        // Keep text length and FFmpeg filter characters bounded: no shell is involved.
-        val safeText = settings.overlayText.take(140).replace("\\", "\\\\")
-            .replace(":", "\\:").replace("'", "\\'").replace("%", "\\%")
-            .replace(",", "\\,").replace("\n", " ")
+    val overlayTextFile = if (settings.overlayText.isNotBlank()) {
+        File(output.parentFile ?: input.parentFile, output.nameWithoutExtension + ".overlay.txt").also {
+            it.writeText(settings.overlayText.take(140).replace("\\r", " ").replace("\\n", " "), Charsets.UTF_8)
+        }
+    } else null
+    if (overlayTextFile != null) {
+        // Using textfile avoids broken escaping of apostrophes, commas, colons and Unicode.
+        // The expansion=none option keeps percent signs and %{...} literally.
         val textX = when (settings.overlayPosition) {
             "Left" -> "18"
             "Right" -> "w-text_w-18"
@@ -257,8 +260,9 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
             "black", "yellow", "cyan", "red", "white" -> settings.overlayColor.lowercase(Locale.US)
             else -> "white"
         }
-        val seconds = settings.overlayEnd?.let { "*lt(t,${it.coerceAtLeast(settings.overlayStart + 0.1)})" } ?: ""
-        filters += "drawtext=text='${safeText}':fontcolor=${color}:fontsize=${settings.overlaySize.coerceIn(16, 96)}:borderw=2:bordercolor=black:x=${textX}:y=${textY}:enable='gte(t,${settings.overlayStart.coerceAtLeast(0.0)})${seconds}'"
+        val timeConstraint = settings.overlayEnd?.let { "*lt(t,${it.coerceAtLeast(settings.overlayStart + 0.1)})" } ?: ""
+        val escapedPath = overlayTextFile.absolutePath.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+        filters += "drawtext=textfile='${escapedPath}':expansion=none:fontcolor=${color}:fontsize=${settings.overlaySize.coerceIn(16, 96)}:borderw=2:bordercolor=black:x=${textX}:y=${textY}:enable='gte(t,${settings.overlayStart.coerceAtLeast(0.0)})${timeConstraint}'"
     }
     if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
     if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
@@ -277,9 +281,15 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         if (audioFilters.isNotEmpty()) args += listOf("-af", audioFilters.joinToString(","))
     }
     args += listOf("-movflags", "+faststart", output.absolutePath)
-    runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
-    try { verifyEditorCompatibleMp4(output, requireAudio = false) }
-    catch (e: Exception) { output.delete(); throw e }
+    try {
+        runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
+        verifyEditorCompatibleMp4(output, requireAudio = false)
+    } catch (e: Exception) {
+        output.delete()
+        throw e
+    } finally {
+        overlayTextFile?.delete()
+    }
 }
 
 private fun videoDimensions(file: File): Pair<Int, Int> = readMediaMetadata(file) { retriever ->
