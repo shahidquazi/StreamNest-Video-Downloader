@@ -204,8 +204,8 @@ internal data class EditSettings(
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
-    require(settings.startSeconds >= 0.0) { "Trim start must be zero or more." }
-    require(settings.endSeconds == null || settings.endSeconds > settings.startSeconds) { "Trim end must be after trim start." }
+    EditorValidation.validateTrim(settings.startSeconds, settings.endSeconds, mediaDuration(input))
+    require(settings.speed.isFinite() && settings.speed in 0.25..4.0) { "Invalid playback speed." }
     val filters = mutableListOf<String>()
     when ((settings.rotation % 360 + 360) % 360) {
         90 -> filters += "transpose=clock"
@@ -305,7 +305,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         // Optical flow smooths motion; some footage can show interpolation artifacts.
         filters += "minterpolate=fps=60:mi_mode=mci"
     }
-    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=${if (settings.interpolateFrames) 60 else settings.outputFps.coerceIn(24, 60)},format=yuv420p"
+    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=${EditorValidation.outputFrameRate(settings.outputFps, settings.interpolateFrames)},format=yuv420p"
     val sourceDuration = settings.endSeconds?.minus(settings.startSeconds)
         ?: mediaDuration(input)?.minus(settings.startSeconds)
     val finishedDuration = sourceDuration?.div(settings.speed.coerceAtLeast(0.1))
