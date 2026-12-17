@@ -73,6 +73,8 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -607,6 +609,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var showEditedPreview by remember { mutableStateOf(false) }
     var authorized by remember { mutableStateOf(false) }
     var aiModel by remember { mutableStateOf(InpaintModel.installed(context)) }
+    var aiJob by remember { mutableStateOf<Job?>(null) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
     var regionWidth by remember { mutableFloatStateOf(0.25f) }
@@ -1093,7 +1096,14 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         Spacer(Modifier.width(6.dp))
                         Text("Import verified LaMa ONNX model", fontSize = 11.sp)
                     }
-                    Text("Official model: ${InpaintModel.REFERENCE_URL}", fontSize = 9.sp, color = Quiet)
+                    TextButton(onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(InpaintModel.REFERENCE_URL))
+                        runCatching { context.startActivity(intent) }.onFailure {
+                            error = "Browser unavailable; model site: ${InpaintModel.REFERENCE_URL}"
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open official LaMa model download page", fontSize = 10.sp)
+                    }
                     Text("AI output samples 12 fps, produces H.264/AAC MP4 and may show flicker. Maximum 3-minute input; use a short clip for best performance.",
                         fontSize = 10.sp, color = Quiet)
                     Button(
@@ -1108,7 +1118,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                 error = "Confirm you have permission to modify this footage."
                             } else {
                                 busy = true; error = ""; message = "AI inpainting frames on device…"; progress = 0f
-                                scope.launch {
+                                aiJob = scope.launch {
                                     val file = File(output, "${nextMediaStem(output)}-AI.mp4")
                                     try {
                                         withContext(Dispatchers.IO) {
@@ -1127,6 +1137,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                         progress = 1f
                                         message = "AI-edited video saved"
                                         onComplete()
+                                    } catch (cancelled: CancellationException) {
+                                        file.delete()
+                                        message = "AI export cancelled"
+                                        throw cancelled
                                     } catch (e: Exception) {
                                         file.delete()
                                         error = friendlyError(e.localizedMessage.orEmpty())
@@ -1139,6 +1153,13 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = accent)
                     ) { Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Export AI-Corrected Video") }
+                    if (aiJob?.isActive == true) {
+                        OutlinedButton(onClick = { aiJob?.cancel() }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Filled.Close, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cancel AI processing")
+                        }
+                    }
                 }
             }
             item {
