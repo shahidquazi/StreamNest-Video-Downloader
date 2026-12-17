@@ -282,6 +282,9 @@ internal data class EditSettings(
     val videoFadeOutSeconds: Double = 0.0,
     val endBrightnessKeyframe: Double? = null,
     val brightnessFrames: List<TimelineKeyframe> = emptyList(),
+    val musicPath: String? = null,
+    val musicVolume: Double = 0.55,
+    val musicStartSeconds: Double = 0.0,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -401,23 +404,62 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         val fade = settings.videoFadeOutSeconds.coerceIn(0.0, minOf(5.0, finishedDuration / 2.0))
         filters += "fade=t=out:st=${(finishedDuration - fade).coerceAtLeast(0.0)}:d=${fade}"
     }
+    val music = settings.musicPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+    require(music == null || (music.exists() && music.isFile && music.length() > 512)) {
+        "Background audio file is missing or incomplete."
+    }
+    val hasOriginalAudio = !settings.mute && hasAudio(input)
     val args = mutableListOf("-hide_banner", "-y")
-    if (settings.startSeconds > 0.0) args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
+    if (settings.startSeconds > 0.0)
+        args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
+    // Input-side trim is in SOURCE time. Output-side duration is scaled by speed.
+    settings.endSeconds?.let { end ->
+        args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds))
+    }
     args += listOf("-i", input.absolutePath)
-    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds)) }
-    args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
-    if (settings.mute) args += listOf("-an") else args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k")
-    if (!settings.mute) {
-        val audioFilters = mutableListOf<String>()
-        if (settings.speed != 1.0) audioFilters += "atempo=${settings.speed}"
-        if (settings.audioVolume != 1.0) audioFilters += "volume=${settings.audioVolume.coerceIn(0.0, 2.0)}"
-        if (settings.fadeInSeconds > 0.0) audioFilters += "afade=t=in:st=0:d=${settings.fadeInSeconds.coerceIn(0.0, 5.0)}"
-        if (audioFilters.isNotEmpty()) args += listOf("-af", audioFilters.joinToString(","))
+    if (music != null) args += listOf("-stream_loop", "-1", "-i", music.absolutePath)
+    args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
+    val sourceAudioFilters = mutableListOf<String>()
+    if (settings.speed != 1.0) sourceAudioFilters += "atempo=${settings.speed}"
+    if (settings.audioVolume != 1.0)
+        sourceAudioFilters += "volume=${settings.audioVolume.coerceIn(0.0, 2.0)}"
+    if (settings.fadeInSeconds > 0.0)
+        sourceAudioFilters += "afade=t=in:st=0:d=${settings.fadeInSeconds.coerceIn(0.0, 5.0)}"
+
+    when {
+        music != null -> {
+            val bgDelayMillis = (settings.musicStartSeconds.coerceIn(0.0, 3600.0) * 1000.0).toLong()
+            val bgFilter = "[1:a:0]aresample=48000,volume=${settings.musicVolume.coerceIn(0.0, 2.0)}" +
+                ",adelay=${bgDelayMillis}:all=1[music]"
+            val audioGraph = if (hasOriginalAudio) {
+                val source = (sourceAudioFilters + "aresample=48000").joinToString(",")
+                "[0:a:0]${source}[original];${bgFilter};" +
+                    "[original][music]amix=inputs=2:duration=longest:dropout_transition=0[mixed_audio]"
+            } else {
+                bgFilter.replace("[music]", "[mixed_audio]")
+            }
+            args += listOf("-filter_complex", audioGraph, "-map", "[mixed_audio]",
+                "-c:a", "aac", "-profile:a", "aac_low",
+                "-ar", "48000", "-ac", "2", "-b:a", "192k")
+            // An endlessly looped music track must not extend export beyond the video.
+            args += listOf("-shortest")
+            finishedDuration?.takeIf { it > 0.0 }?.let {
+                args += listOf("-t", String.format(Locale.US, "%.3f", it))
+            }
+        }
+        !hasOriginalAudio -> args += "-an"
+        else -> {
+            args += listOf("-map", "0:a:0", "-c:a", "aac",
+                "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k")
+            if (sourceAudioFilters.isNotEmpty())
+                args += listOf("-af", sourceAudioFilters.joinToString(","))
+        }
     }
     args += listOf("-movflags", "+faststart", output.absolutePath)
     try {
         runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
-        verifyEditorCompatibleMp4(output, requireAudio = !settings.mute && hasAudio(input))
+        verifyEditorCompatibleMp4(output, requireAudio = hasOriginalAudio || music != null)
     } catch (e: Exception) {
         output.delete()
         throw e
