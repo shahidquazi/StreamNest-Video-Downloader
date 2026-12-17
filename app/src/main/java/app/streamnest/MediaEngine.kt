@@ -147,6 +147,8 @@ internal data class EditSettings(
     val overlayPosition: String = "Bottom",
     val overlayStart: Double = 0.0,
     val overlayEnd: Double? = null,
+    val denoise: Boolean = false,
+    val vignette: Boolean = false,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -163,7 +165,9 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     if (settings.brightness != 0.0 || settings.contrast != 1.0 || settings.saturation != 1.0) {
         filters += "eq=brightness=${settings.brightness}:contrast=${settings.contrast}:saturation=${settings.saturation}"
     }
+    if (settings.denoise) filters += "hqdn3d=3:2:4:3"
     if (settings.sharpen > 0.0) filters += "unsharp=5:5:${settings.sharpen.coerceIn(0.0, 1.0)}:5:5:0.0"
+    if (settings.vignette) filters += "vignette=PI/6"
     if (settings.patchRegion) {
         val w = settings.regionWidth.coerceIn(0.05, 0.45)
         val h = settings.regionHeight.coerceIn(0.05, 0.45)
