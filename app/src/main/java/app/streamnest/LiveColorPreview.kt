@@ -80,7 +80,7 @@ internal fun LiveColorVideoPreview(
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(player, brightness, contrast, saturation, temperature, tint, effect) {
-        player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint))
+        player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect))
     }
     AndroidView(
         factory = { ctx ->
