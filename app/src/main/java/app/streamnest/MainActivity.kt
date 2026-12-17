@@ -1082,7 +1082,7 @@ private fun Long.toHumanSize(): String { val names = listOf("B", "KiB", "MiB", "
 private fun nextMediaStem(folder: File): String {
     val stamp = java.text.SimpleDateFormat("ddMMyy-HH.mm", java.util.Locale.US).format(Date())
     var index = 1
-    while (folder.listFiles().orEmpty().any { it.name.startsWith("$stamp-$index.") }) index++
+    while (folder.listFiles().orEmpty().any { it.name.startsWith("$stamp-$index.") || it.name.startsWith("$stamp-$index-") }) index++
     return "$stamp-$index"
 }
 
