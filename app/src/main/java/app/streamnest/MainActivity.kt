@@ -550,6 +550,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var denoise by remember { mutableStateOf(false) }
     var vignette by remember { mutableStateOf(false) }
     var filterPreset by remember { mutableStateOf("Original") }
+    var effect by remember { mutableStateOf("None") }
     var exportFps by remember { mutableIntStateOf(30) }
     var audioVolume by remember { mutableFloatStateOf(1f) }
     var fadeIn by remember { mutableFloatStateOf(0f) }
@@ -586,7 +587,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition,
         overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette,
         exportFps, audioVolume.toDouble(), fadeIn.toDouble(),
-        temperature.toDouble(), tint.toDouble(), gamma.toDouble()
+        temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -604,7 +605,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         overlayStart = value.overlayStart.toString(); overlayEnd = value.overlayEnd?.toString().orEmpty()
         denoise = value.denoise; vignette = value.vignette
         exportFps = value.outputFps; audioVolume = value.audioVolume.toFloat(); fadeIn = value.fadeInSeconds.toFloat()
-        temperature = value.temperature.toFloat(); tint = value.tint.toFloat(); gamma = value.gamma.toFloat()
+        temperature = value.temperature.toFloat(); tint = value.tint.toFloat(); gamma = value.gamma.toFloat(); effect = value.effect
     }
     val currentEdit = captureEdit()
     LaunchedEffect(currentEdit) {
@@ -813,6 +814,17 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     }
                 }
             }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Video effects", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("None", "Monochrome", "Soft Glow", "Film Grain").forEach { choice ->
+                            FilterChip(effect == choice, { effect = choice }, label = { Text(choice, fontSize = 10.sp) })
+                        }
+                    }
+                    Text("For accurate effect playback, tap Render 5-second preview.", color = Quiet, fontSize = 10.sp)
+                }
+            }
             item { SliderSetting("Brightness", brightness, -0.3f..0.3f, { brightness = it }, accent, "%.2f".format(brightness)); SliderSetting("Contrast", contrast, 0.6f..1.5f, { contrast = it }, accent, "%.2f".format(contrast)); SliderSetting("Saturation", saturation, 0f..1.8f, { saturation = it }, accent, "%.2f".format(saturation)); SliderSetting("Sharpen", sharpen, 0f..1f, { sharpen = it }, accent, "%.2f".format(sharpen)) }
             item { SliderSetting("Temperature (cool / warm)", temperature, -0.5f..0.5f, { temperature = it }, accent, "%.2f".format(temperature)); SliderSetting("Tint (magenta / green)", tint, -0.5f..0.5f, { tint = it }, accent, "%.2f".format(tint)); SliderSetting("Gamma", gamma, 0.5f..1.8f, { gamma = it }, accent, "%.2f".format(gamma)) }
             item {
@@ -894,7 +906,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                         regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(),
                                         regionHeight.toDouble(), 480, speed.toDouble(), 28, overlayText,
                                         overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0,
-                                        overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble())
+                                        overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect)
                                     withContext(Dispatchers.IO) { editVideo(input, out, opts) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } } }
                                     previewResult?.delete()
                                     previewResult = out
@@ -919,7 +931,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 val out = File(output, "${nextMediaStem(output)}.mp4")
                 busy = true; error = ""; progress = 0f; message = "Preparing export…"
                 scope.launch { try {
-                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble())
+                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect)
                     withContext(Dispatchers.IO) { editVideo(input, out, settings) { value -> scope.launch(Dispatchers.Main) { progress = value / 100f; message = "Rendering · ${value.toInt()}%" } } }
                     withContext(Dispatchers.IO) { publishMedia(context, out, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }; progress = 1f; message = "Export complete · ${out.length().toHumanSize()}"; onComplete()
                 } catch (e: Exception) { out.delete(); error = e.localizedMessage ?: "Export failed"; message = "Export failed" } finally { busy = false } }
