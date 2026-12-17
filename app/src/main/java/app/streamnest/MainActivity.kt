@@ -632,7 +632,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             if (source != null) item {
                 Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
                     LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
-                    if (watermark && !showEditedPreview) Canvas(
+                    if (watermark && patchRegion && !showEditedPreview) Canvas(
                         modifier = Modifier.fillMaxSize()
                             .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
                             .pointerInput(patchRegion) {
