@@ -466,7 +466,7 @@ private fun MergeScreen(context: Context, output: File, prefs: android.content.S
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel).padding(13.dp)) {
                 Text("Text color", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text("Original keeps the video's orange/white text. Other colors recolor all text strokes.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Original", "White", "Gold", "Cyan", "Pink").forEach { c -> FilterChip(overlayColor == c, { overlayColor = c }, label = { Text(c, fontSize = 10.sp) }) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("Original", "White", "Gold", "Cyan", "Pink").forEach { c -> FilterChip(overlayColor == c, { overlayColor = c }, label = { Text(c, fontSize = 10.sp) }) } }
             } }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Panel).padding(13.dp)) {
                 Text("Audio mix", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -786,10 +786,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                 Text("Transform", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 5.dp)) { listOf(0, 90, 180, 270).forEach { degrees -> FilterChip(rotate == degrees, { rotate = degrees }, label = { Text(if (degrees == 0) "Original" else "${degrees}°", fontSize = 10.sp) }) } }
+                Row(Modifier.padding(top = 5.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 90, 180, 270).forEach { degrees -> FilterChip(rotate == degrees, { rotate = degrees }, label = { Text(if (degrees == 0) "Original" else "${degrees}°", fontSize = 10.sp) }) } }
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(hflip, { hflip = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("Flip H", fontSize = 11.sp); Checkbox(vflip, { vflip = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("Flip V", fontSize = 11.sp); Spacer(Modifier.weight(1f)); Checkbox(mute, { mute = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("Mute", fontSize = 11.sp) }
-                Row(verticalAlignment = Alignment.CenterVertically) {  listOf(0, 1080, 720, 480).forEach { h -> FilterChip(resolution == h, { resolution = h }, label = { Text(if (h == 0) "Source" else "${h}p", fontSize = 9.sp) }) } }
-                Row(verticalAlignment = Alignment.CenterVertically) {  listOf("Original", "9:16", "16:9", "1:1", "4:5").forEach { ratio -> FilterChip(cropAspect == ratio, { cropAspect = ratio }, label = { Text(ratio, fontSize = 9.sp) }) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {  listOf(0, 1080, 720, 480).forEach { h -> FilterChip(resolution == h, { resolution = h }, label = { Text(if (h == 0) "Source" else "${h}p", fontSize = 9.sp) }) } }
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {  listOf("Original", "9:16", "16:9", "1:1", "4:5").forEach { ratio -> FilterChip(cropAspect == ratio, { cropAspect = ratio }, label = { Text(ratio, fontSize = 9.sp) }) } }
             } }
             item { SliderSetting("Playback speed", speed, 0.5f..2f, { speed = it }, accent, "%.2fx".format(speed)); SliderSetting("Compression (higher = smaller)", compression, 18f..35f, { compression = it }, accent, compression.toInt().toString()) }
             item {
