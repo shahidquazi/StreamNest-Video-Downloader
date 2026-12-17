@@ -201,6 +201,7 @@ internal data class EditSettings(
     val videoFadeInSeconds: Double = 0.0,
     val videoFadeOutSeconds: Double = 0.0,
     val endBrightnessKeyframe: Double? = null,
+    val brightnessFrames: List<TimelineKeyframe> = emptyList(),
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -230,7 +231,11 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     // The interpolation runs over the source trim span, before speed adjustment.
     val brightnessAnimationDuration = settings.endSeconds?.minus(settings.startSeconds)
         ?: mediaDuration(input)?.minus(settings.startSeconds)
-    if (settings.endBrightnessKeyframe != null && brightnessAnimationDuration != null && brightnessAnimationDuration > 0.001) {
+    if (settings.brightnessFrames.isNotEmpty() && brightnessAnimationDuration != null && brightnessAnimationDuration > 0.001) {
+        val expression = BrightnessTimeline.ffmpegExpression(settings.brightnessFrames,
+            settings.startSeconds, settings.startSeconds + brightnessAnimationDuration, settings.brightness)
+        filters += "eq=brightness='$expression':contrast=${settings.contrast}:saturation=${settings.saturation}:eval=frame"
+    } else if (settings.endBrightnessKeyframe != null && brightnessAnimationDuration != null && brightnessAnimationDuration > 0.001) {
         val from = settings.brightness.coerceIn(-0.3, 0.3)
         val to = settings.endBrightnessKeyframe.coerceIn(-0.3, 0.3)
         val delta = to - from
