@@ -92,7 +92,7 @@ internal fun MultiTrackTimeline(
                     val scale = size.width / timeline.durationSeconds.toFloat().coerceAtLeast(0.01f)
                     timeline.clips.filter { it.track == lane }.forEach { clip ->
                         val x = (clip.inSeconds * scale).toFloat().coerceAtLeast(0f)
-                        val w = (clip.durationSeconds * scale).toFloat().coerceIn(2f, size.width - x)
+                        val w = (clip.durationSeconds * scale).toFloat().coerceIn(2f, (size.width - x).coerceAtLeast(2f))
                         drawRoundRect(
                             color = laneColor.copy(alpha = if (clip.id == selectedClipId) 0.96f else 0.58f),
                             topLeft = Offset(x, 4.dp.toPx()),
