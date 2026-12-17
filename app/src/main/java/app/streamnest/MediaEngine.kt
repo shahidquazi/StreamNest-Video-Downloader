@@ -113,12 +113,23 @@ private fun mergeFilter(color: String, bgAudio: Boolean, voiceAudio: Boolean, bg
     return graph
 }
 
+/** MediaMetadataRetriever.close() is API 29; release() supports minSdk 24. */
+internal fun <T> readMediaMetadata(file: File, block: (MediaMetadataRetriever) -> T): T {
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(file.absolutePath)
+        return block(retriever)
+    } finally {
+        retriever.release()
+    }
+}
+
 private fun hasAudio(file: File): Boolean = runCatching {
-    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(file.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes" }
+    readMediaMetadata(file) { retriever -> retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes" }
 }.getOrDefault(false)
 
 private fun mediaDuration(file: File): Double? = runCatching {
-    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(file.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDouble()?.div(1000.0) }
+    readMediaMetadata(file) { retriever -> retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDouble()?.div(1000.0) }
 }.getOrNull()
 
 internal data class EditSettings(
@@ -241,8 +252,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
 }
 
-private fun videoDimensions(file: File): Pair<Int, Int> = MediaMetadataRetriever().use { retriever ->
-    retriever.setDataSource(file.absolutePath)
+private fun videoDimensions(file: File): Pair<Int, Int> = readMediaMetadata(file) { retriever ->
     val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
     val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
     require(width > 0 && height > 0) { "Could not read the selected video's frame size." }
@@ -261,7 +271,7 @@ private suspend fun runFfmpeg(
             val returnCode = session.returnCode
             if (ReturnCode.isSuccess(returnCode)) {
                 val hasVideoOutput = output.exists() && output.length() > 4096L && runCatching {
-                    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(output.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes" }
+                    readMediaMetadata(output) { retriever -> retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes" }
                 }.getOrDefault(false)
                 if (hasVideoOutput) { if (continuation.isActive) continuation.resume(Unit) }
                 else { output.delete(); if (continuation.isActive) continuation.resumeWithException(IllegalStateException("Export finished without a playable video track.")) }
