@@ -149,6 +149,9 @@ internal data class EditSettings(
     val overlayEnd: Double? = null,
     val denoise: Boolean = false,
     val vignette: Boolean = false,
+    val outputFps: Int = 30,
+    val audioVolume: Double = 1.0,
+    val fadeInSeconds: Double = 0.0,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -211,14 +214,20 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     }
     if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
     if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
-    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30,format=yuv420p"
+    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=${settings.outputFps.coerceIn(24, 60)},format=yuv420p"
     val args = mutableListOf("-hide_banner", "-y")
     if (settings.startSeconds > 0.0) args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
     args += listOf("-i", input.absolutePath)
-    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", (end - settings.startSeconds) / settings.speed)) }
+    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds)) }
     args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
     if (settings.mute) args += listOf("-an") else args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k")
-    if (!settings.mute && settings.speed != 1.0) args += listOf("-af", "atempo=${settings.speed}")
+    if (!settings.mute) {
+        val audioFilters = mutableListOf<String>()
+        if (settings.speed != 1.0) audioFilters += "atempo=${settings.speed}"
+        if (settings.audioVolume != 1.0) audioFilters += "volume=${settings.audioVolume.coerceIn(0.0, 2.0)}"
+        if (settings.fadeInSeconds > 0.0) audioFilters += "afade=t=in:st=0:d=${settings.fadeInSeconds.coerceIn(0.0, 5.0)}"
+        if (audioFilters.isNotEmpty()) args += listOf("-af", audioFilters.joinToString(","))
+    }
     args += listOf("-movflags", "+faststart", output.absolutePath)
     runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
 }
