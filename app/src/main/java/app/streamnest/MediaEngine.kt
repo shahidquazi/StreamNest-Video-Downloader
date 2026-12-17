@@ -207,6 +207,18 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     EditorValidation.validateTrim(settings.startSeconds, settings.endSeconds, mediaDuration(input))
     require(settings.speed.isFinite() && settings.speed in 0.25..4.0) { "Invalid playback speed." }
     val filters = mutableListOf<String>()
+    // Apply the selected region to the original orientation, before rotation/flips.
+    // This makes the preview's rectangle correspond to the source pixels.
+    if (settings.patchRegion) {
+        val w = settings.regionWidth.coerceIn(0.05, 0.45)
+        val h = settings.regionHeight.coerceIn(0.05, 0.45)
+        val (frameWidth, frameHeight) = videoDimensions(input)
+        val boxWidth = (frameWidth * w).toInt().coerceIn(2, frameWidth.coerceAtLeast(2))
+        val boxHeight = (frameHeight * h).toInt().coerceIn(2, frameHeight.coerceAtLeast(2))
+        val x = (frameWidth * settings.regionX.coerceIn(0.0, 1.0 - w)).toInt().coerceIn(0, frameWidth - boxWidth)
+        val y = (frameHeight * settings.regionY.coerceIn(0.0, 1.0 - h)).toInt().coerceIn(0, frameHeight - boxHeight)
+        filters += "delogo=x=$x:y=$y:w=$boxWidth:h=$boxHeight:show=0"
+    }
     when ((settings.rotation % 360 + 360) % 360) {
         90 -> filters += "transpose=clock"
         180 -> filters += "hflip,vflip"
@@ -246,19 +258,6 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     if (settings.denoise) filters += "hqdn3d=3:2:4:3"
     if (settings.sharpen > 0.0) filters += "unsharp=5:5:${settings.sharpen.coerceIn(0.0, 1.0)}:5:5:0.0"
     if (settings.vignette) filters += "vignette=PI/6"
-    if (settings.patchRegion) {
-        val w = settings.regionWidth.coerceIn(0.05, 0.45)
-        val h = settings.regionHeight.coerceIn(0.05, 0.45)
-        val dimensions = videoDimensions(input)
-        val rotated = settings.rotation % 180 != 0
-        val frameWidth = if (rotated) dimensions.second else dimensions.first
-        val frameHeight = if (rotated) dimensions.first else dimensions.second
-        val boxWidth = (frameWidth * w).toInt().coerceAtLeast(2)
-        val boxHeight = (frameHeight * h).toInt().coerceAtLeast(2)
-        val x = (frameWidth * settings.regionX.coerceIn(0.0, 1.0 - w)).toInt().coerceIn(0, frameWidth - boxWidth)
-        val y = (frameHeight * settings.regionY.coerceIn(0.0, 1.0 - h)).toInt().coerceIn(0, frameHeight - boxHeight)
-        filters += "delogo=x=$x:y=$y:w=$boxWidth:h=$boxHeight:show=0"
-    }
     when (settings.cropAspect) {
         "9:16" -> filters += "crop='min(iw,ih*0.5625)':'min(ih,iw*1.7778)'"
         "16:9" -> filters += "crop='min(iw,ih*1.7778)':'min(ih,iw*0.5625)'"
