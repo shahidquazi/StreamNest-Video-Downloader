@@ -474,6 +474,36 @@ private fun MergeScreen(context: Context, output: File, prefs: android.content.S
                 SliderSetting("Voice level", voiceVolume, 0f..1.5f, { voiceVolume = it }, Violet, "${(voiceVolume * 100).toInt()}%")
                 Text("Both source tracks are mixed when present. The voice/text track sets the final video length; background video loops if shorter.", color = Quiet, fontSize = 10.sp)
             } }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Extract audio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Save a separate audio-only copy. Your original video is unchanged.", color = Quiet, fontSize = 10.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("mp3", "aac", "wav").forEach { format ->
+                            FilterChip(audioFormat == format, { audioFormat = format }, label = { Text(format.uppercase(), fontSize = 10.sp) })
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val selected = source
+                            if (selected == null) { error = "Choose a video before extracting audio." }
+                            else {
+                                busy = true; error = ""; message = "Extracting audio…"; progress = 0f
+                                scope.launch {
+                                    val destination = File(output, "${nextMediaStem(output)}.$audioFormat")
+                                    try {
+                                        withContext(Dispatchers.IO) { extractAudioTrack(selected, destination, audioFormat); publishMedia(context, destination, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }
+                                        message = "Audio saved · ${destination.length().toHumanSize()}"
+                                        progress = 1f; onComplete()
+                                    } catch (e: Exception) { destination.delete(); error = friendlyError(e.localizedMessage.orEmpty()); message = "Audio export failed" }
+                                    finally { busy = false }
+                                }
+                            }
+                        },
+                        enabled = !busy && source != null, modifier = Modifier.fillMaxWidth()
+                    ) { Icon(Icons.Filled.MusicNote, null); Spacer(Modifier.width(7.dp)); Text("Export ${audioFormat.uppercase()} audio") }
+                }
+            }
             if (error.isNotBlank()) item { Text(error, color = Color(0xFFB5234A), fontSize = 11.sp) }
             item {
                 Button(onClick = {
@@ -537,6 +567,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var patchRegion by remember { mutableStateOf(shortcut == 5) }
     var speed by remember { mutableFloatStateOf(if (shortcut == 7) 1.25f else 1f) }
     var compression by remember { mutableFloatStateOf(if (shortcut == 6) 30f else 24f) }
+    var audioFormat by remember { mutableStateOf("mp3") }
     var authorized by remember { mutableStateOf(false) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
@@ -562,7 +593,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     Canvas(
                         modifier = Modifier.fillMaxSize()
                             .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
-                            .pointerInput(patchRegion, regionX, regionY, regionWidth, regionHeight, overlayWidth, overlayHeight) {
+                            .pointerInput(patchRegion) {
                                 detectDragGestures(
                                     onDragStart = { start ->
                                         val right = (regionX * (1f - regionWidth) + regionWidth) * overlayWidth
@@ -725,7 +756,7 @@ private fun shareToWhatsApp(file: File, source: String?, context: Context) {
     }
 }
 
-private fun mediaMime(file: File): String = when (file.extension.lowercase()) { "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "aac" -> "audio/aac"; else -> "video/mp4" }
+private fun mediaMime(file: File): String = when (file.extension.lowercase()) { "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "aac" -> "audio/aac"; "wav" -> "audio/wav"; else -> "video/mp4" }
 private fun friendlyError(error: String): String = when {
     "429" in error -> "Source is rate limiting requests. Wait before trying again."
     "not a bot" in error || "Sign in" in error -> "Source requires authentication. Use an authorized local video instead."
