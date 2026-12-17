@@ -586,6 +586,21 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    // Release previews and locally copied Gallery/link sources on navigation.
+    // Do not delete a user's original video from the Downloads library.
+    val latestPreview by rememberUpdatedState(previewResult)
+    val latestSource by rememberUpdatedState(source)
+    DisposableEffect(Unit) {
+        onDispose {
+            listOfNotNull(latestPreview, latestSource).forEach { file ->
+                runCatching {
+                    val cacheRoot = context.cacheDir.canonicalFile
+                    val candidate = file.canonicalFile
+                    if (candidate.path.startsWith(cacheRoot.path + File.separator)) candidate.delete()
+                }
+            }
+        }
+    }
     var previewFrameWidth by remember { mutableIntStateOf(16) }
     var previewFrameHeight by remember { mutableIntStateOf(9) }
     LaunchedEffect(source?.absolutePath) {
