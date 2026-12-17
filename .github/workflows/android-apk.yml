@@ -59,6 +59,10 @@ jobs:
           chmod +x gradlew
           ./gradlew --version
 
+      - name: Smoke test media compatibility filters and exports
+        shell: bash
+        run: bash ci/media-smoke.sh
+
       - name: Compile debug APK
         shell: bash
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
