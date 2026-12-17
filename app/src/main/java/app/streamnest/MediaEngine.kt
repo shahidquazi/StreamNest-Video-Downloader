@@ -283,7 +283,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     args += listOf("-movflags", "+faststart", output.absolutePath)
     try {
         runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
-        verifyEditorCompatibleMp4(output, requireAudio = false)
+        verifyEditorCompatibleMp4(output, requireAudio = !settings.mute && hasAudio(input))
     } catch (e: Exception) {
         output.delete()
         throw e
