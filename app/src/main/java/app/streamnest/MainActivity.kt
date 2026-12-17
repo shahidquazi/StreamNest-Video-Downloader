@@ -744,7 +744,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                             readMediaMetadata(input) {
                                                 it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()?.div(1000.0)
                                             }
-                                        } ?: error("Unable to read source duration.")
+                                        } ?: throw IllegalStateException("Unable to read source duration.")
                                         require(second < duration - 0.2) { "Split must be before the video's end." }
                                         val base = captureEdit()
                                         withContext(Dispatchers.IO) {
