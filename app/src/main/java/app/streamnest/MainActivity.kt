@@ -547,6 +547,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var denoise by remember { mutableStateOf(false) }
     var vignette by remember { mutableStateOf(false) }
     var filterPreset by remember { mutableStateOf("Original") }
+    var previewResult by remember { mutableStateOf<File?>(null) }
+    var showEditedPreview by remember { mutableStateOf(false) }
     var authorized by remember { mutableStateOf(false) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
@@ -566,9 +568,17 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = accent) }; Column { Text("Video studio", fontWeight = FontWeight.Bold, fontSize = 16.sp); Text("Local video tools", color = Quiet, fontSize = 10.sp) } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { if (source != null) LocalThumb(source!!, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp))) else Box(Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp)).background(Panel2), contentAlignment = Alignment.Center) { Icon(Icons.Filled.VideoFile, null, tint = accent) }; Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Text(source?.name ?: "Choose a video from Gallery", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold); Text("Source remains untouched; export creates a new MP4.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }; OutlinedButton(onClick = { picker.launch("video/*") }) { Text("Choose", fontSize = 10.sp) } } } }
+            if (previewResult?.exists() == true) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!showEditedPreview, { showEditedPreview = false }, label = { Text("Original") })
+                    FilterChip(showEditedPreview, { showEditedPreview = true }, label = { Text("Edited preview") })
+                    Text("5-second preview", Modifier.align(Alignment.CenterVertically), fontSize = 10.sp, color = Quiet)
+                }
+                Text("Preview shows settings used when it was rendered. Render again after making changes.", fontSize = 10.sp, color = Quiet)
+            }
             if (source != null) item {
                 if (watermark) Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
-                    LocalVideoPreview(source!!)
+                    LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
                     Canvas(
                         modifier = Modifier.fillMaxSize()
                             .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
@@ -602,7 +612,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             drawCircle(Color(0xFFFFD42A), radius = 11.dp.toPx(), center = Offset(x + w, y + h))
                         }
                     }
-                } else LocalVideoPreview(source!!)
+                } else LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
             }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(start, { start = it }, Modifier.weight(1f).height(60.dp), label = { Text("Start (sec)", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true); OutlinedTextField(end, { end = it }, Modifier.weight(1f).height(60.dp), label = { Text("End (sec)", fontSize = 11.sp) }, placeholder = { Text("Full video", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
@@ -697,6 +707,39 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         enabled = !busy && source != null, modifier = Modifier.fillMaxWidth()
                     ) { Icon(Icons.Filled.MusicNote, null); Spacer(Modifier.width(7.dp)); Text("Export ${audioFormat.uppercase()} audio") }
                 }
+            }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        val input = source
+                        if (input == null) { error = "Choose a video first."; }
+                        else {
+                            busy = true; error = ""; message = "Rendering a 5-second preview…"; progress = 0f
+                            val out = File(context.cacheDir, "edit-preview-${System.nanoTime()}.mp4")
+                            scope.launch {
+                                try {
+                                    val from = (start.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+                                    val until = minOf(end.toDoubleOrNull() ?: (from + 5.0), from + 5.0)
+                                    val opts = EditSettings(from, until, rotate, hflip, vflip, mute,
+                                        brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(),
+                                        cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth),
+                                        regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(),
+                                        regionHeight.toDouble(), 480, speed.toDouble(), 28, overlayText,
+                                        overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0,
+                                        overlayEnd.toDoubleOrNull(), denoise, vignette)
+                                    withContext(Dispatchers.IO) { editVideo(input, out, opts) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } } }
+                                    previewResult?.delete()
+                                    previewResult = out
+                                    showEditedPreview = true
+                                    progress = 1f
+                                    message = "Preview ready"
+                                } catch (e: Exception) { out.delete(); error = friendlyError(e.localizedMessage.orEmpty()); message = "Preview failed" }
+                                finally { busy = false }
+                            }
+                        }
+                    },
+                    enabled = source != null && !busy, modifier = Modifier.fillMaxWidth()
+                ) { Icon(Icons.Filled.Visibility, null); Spacer(Modifier.width(8.dp)); Text("Render 5-second preview · Before / After") }
             }
             if (error.isNotBlank()) item { Text(error, color = Color(0xFFB5234A), fontSize = 11.sp) }
             item { Button(onClick = {
