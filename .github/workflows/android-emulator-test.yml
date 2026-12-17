@@ -41,6 +41,7 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             chmod +x gradlew
+            ./gradlew --no-daemon :app:installDebug
             mkdir -p ui-captures
             adb shell wm size 360x800
             adb shell wm density 160
