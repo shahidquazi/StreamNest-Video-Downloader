@@ -474,36 +474,6 @@ private fun MergeScreen(context: Context, output: File, prefs: android.content.S
                 SliderSetting("Voice level", voiceVolume, 0f..1.5f, { voiceVolume = it }, Violet, "${(voiceVolume * 100).toInt()}%")
                 Text("Both source tracks are mixed when present. The voice/text track sets the final video length; background video loops if shorter.", color = Quiet, fontSize = 10.sp)
             } }
-            item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
-                    Text("Extract audio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("Save a separate audio-only copy. Your original video is unchanged.", color = Quiet, fontSize = 10.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("mp3", "aac", "wav").forEach { format ->
-                            FilterChip(audioFormat == format, { audioFormat = format }, label = { Text(format.uppercase(), fontSize = 10.sp) })
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val selected = source
-                            if (selected == null) { error = "Choose a video before extracting audio." }
-                            else {
-                                busy = true; error = ""; message = "Extracting audio…"; progress = 0f
-                                scope.launch {
-                                    val destination = File(output, "${nextMediaStem(output)}.$audioFormat")
-                                    try {
-                                        withContext(Dispatchers.IO) { extractAudioTrack(selected, destination, audioFormat); publishMedia(context, destination, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }
-                                        message = "Audio saved · ${destination.length().toHumanSize()}"
-                                        progress = 1f; onComplete()
-                                    } catch (e: Exception) { destination.delete(); error = friendlyError(e.localizedMessage.orEmpty()); message = "Audio export failed" }
-                                    finally { busy = false }
-                                }
-                            }
-                        },
-                        enabled = !busy && source != null, modifier = Modifier.fillMaxWidth()
-                    ) { Icon(Icons.Filled.MusicNote, null); Spacer(Modifier.width(7.dp)); Text("Export ${audioFormat.uppercase()} audio") }
-                }
-            }
             if (error.isNotBlank()) item { Text(error, color = Color(0xFFB5234A), fontSize = 11.sp) }
             item {
                 Button(onClick = {
@@ -644,6 +614,36 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 SliderSetting("Height", regionHeight, 0.05f..0.45f, { regionHeight = it }, accent, "${(regionHeight * 100).toInt()}%")
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(authorized, { authorized = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("I own or have permission to edit this video", fontSize = 10.sp) }
             } }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Extract audio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Save a separate audio-only copy. Your original video is unchanged.", color = Quiet, fontSize = 10.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("mp3", "aac", "wav").forEach { format ->
+                            FilterChip(audioFormat == format, { audioFormat = format }, label = { Text(format.uppercase(), fontSize = 10.sp) })
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val selected = source
+                            if (selected == null) { error = "Choose a video before extracting audio." }
+                            else {
+                                busy = true; error = ""; message = "Extracting audio…"; progress = 0f
+                                scope.launch {
+                                    val destination = File(output, "${nextMediaStem(output)}.$audioFormat")
+                                    try {
+                                        withContext(Dispatchers.IO) { extractAudioTrack(selected, destination, audioFormat); publishMedia(context, destination, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }
+                                        message = "Audio saved · ${destination.length().toHumanSize()}"
+                                        progress = 1f; onComplete()
+                                    } catch (e: Exception) { destination.delete(); error = friendlyError(e.localizedMessage.orEmpty()); message = "Audio export failed" }
+                                    finally { busy = false }
+                                }
+                            }
+                        },
+                        enabled = !busy && source != null, modifier = Modifier.fillMaxWidth()
+                    ) { Icon(Icons.Filled.MusicNote, null); Spacer(Modifier.width(7.dp)); Text("Export ${audioFormat.uppercase()} audio") }
+                }
+            }
             if (error.isNotBlank()) item { Text(error, color = Color(0xFFB5234A), fontSize = 11.sp) }
             item { Button(onClick = {
                 val input = source
