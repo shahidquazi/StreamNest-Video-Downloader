@@ -578,6 +578,23 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var previewFrameWidth by remember { mutableIntStateOf(16) }
+    var previewFrameHeight by remember { mutableIntStateOf(9) }
+    LaunchedEffect(source?.absolutePath) {
+        val selected = source ?: return@LaunchedEffect
+        val frame = withContext(Dispatchers.IO) {
+            runCatching {
+                readMediaMetadata(selected) { retriever ->
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 16
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 9
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (rotation % 180 != 0) h to w else w to h
+                }
+            }.getOrDefault(16 to 9)
+        }
+        previewFrameWidth = frame.first.coerceAtLeast(1)
+        previewFrameHeight = frame.second.coerceAtLeast(1)
+    }
 
     // Remember concrete edit configurations rather than UI events, so undo/redo also
     // restores linked settings such as crop and the selected patch rectangle.
@@ -653,28 +670,31 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             .pointerInput(patchRegion) {
                                 detectDragGestures(
                                     onDragStart = { start ->
-                                        val right = (regionX * (1f - regionWidth) + regionWidth) * overlayWidth
-                                        val bottom = (regionY * (1f - regionHeight) + regionHeight) * overlayHeight
+                                        val viewport = EditorValidation.videoViewport(overlayWidth, overlayHeight, previewFrameWidth, previewFrameHeight)
+                                        val right = viewport.left + (regionX * (1f - regionWidth) + regionWidth) * viewport.width
+                                        val bottom = viewport.top + (regionY * (1f - regionHeight) + regionHeight) * viewport.height
                                         resizingRegion = kotlin.math.abs(start.x - right) < 56f && kotlin.math.abs(start.y - bottom) < 56f
                                     },
                                     onDrag = { change, delta ->
                                         change.consume()
+                                        val viewport = EditorValidation.videoViewport(overlayWidth, overlayHeight, previewFrameWidth, previewFrameHeight)
                                         if (resizingRegion) {
-                                            regionWidth = (regionWidth + delta.x / overlayWidth).coerceIn(0.05f, 0.45f)
-                                            regionHeight = (regionHeight + delta.y / overlayHeight).coerceIn(0.05f, 0.45f)
+                                            regionWidth = (regionWidth + delta.x / viewport.width.coerceAtLeast(1f)).coerceIn(0.05f, 0.45f)
+                                            regionHeight = (regionHeight + delta.y / viewport.height.coerceAtLeast(1f)).coerceIn(0.05f, 0.45f)
                                         } else {
-                                            regionX = (regionX + delta.x / overlayWidth / (1f - regionWidth)).coerceIn(0f, 1f)
-                                            regionY = (regionY + delta.y / overlayHeight / (1f - regionHeight)).coerceIn(0f, 1f)
+                                            regionX = (regionX + delta.x / viewport.width.coerceAtLeast(1f) / (1f - regionWidth)).coerceIn(0f, 1f)
+                                            regionY = (regionY + delta.y / viewport.height.coerceAtLeast(1f) / (1f - regionHeight)).coerceIn(0f, 1f)
                                         }
                                     }
                                 )
                             }
                     ) {
                         if (patchRegion) {
-                            val x = regionX * (1f - regionWidth) * size.width
-                            val y = regionY * (1f - regionHeight) * size.height
-                            val w = regionWidth * size.width
-                            val h = regionHeight * size.height
+                            val viewport = EditorValidation.videoViewport(size.width, size.height, previewFrameWidth, previewFrameHeight)
+                            val x = viewport.left + regionX * (1f - regionWidth) * viewport.width
+                            val y = viewport.top + regionY * (1f - regionHeight) * viewport.height
+                            val w = regionWidth * viewport.width
+                            val h = regionHeight * viewport.height
                             drawRect(Color(0x99000000), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(w, h))
                             drawRect(Color(0xFFFFD42A), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(w, h), style = Stroke(width = 4.dp.toPx()))
                             drawCircle(Color(0xFFFFD42A), radius = 11.dp.toPx(), center = Offset(x + w, y + h))
