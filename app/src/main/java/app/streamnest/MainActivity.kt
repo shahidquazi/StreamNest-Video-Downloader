@@ -579,6 +579,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var previewResult by remember { mutableStateOf<File?>(null) }
     var showEditedPreview by remember { mutableStateOf(false) }
     var authorized by remember { mutableStateOf(false) }
+    var aiModel by remember { mutableStateOf(InpaintModel.installed(context)) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
     var regionWidth by remember { mutableFloatStateOf(0.25f) }
@@ -713,6 +714,21 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         }
     }
 
+    val aiModelPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true; error = ""; message = "Validating neural AI model…"; progress = 0f
+            try {
+                aiModel = InpaintModel.importFile(context, uri)
+                message = "LaMa AI model verified and installed."
+                progress = 1f
+            } catch (e: Exception) {
+                error = friendlyError(e.localizedMessage.orEmpty())
+                message = "AI model import failed"
+            } finally {
+                busy = false
+            }
+        }
+    }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -1036,6 +1052,68 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 SliderSetting("Height", regionHeight, 0.05f..0.45f, { regionHeight = it }, accent, "${(regionHeight * 100).toInt()}%")
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(authorized, { authorized = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("I own or have permission to edit this video", fontSize = 10.sp) }
             } }
+            if (watermark) item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Panel).padding(12.dp)) {
+                    Text("AI Object Removal · Offline LaMa", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Neural inpainting runs on your phone without uploading video. Model is a separate ~208 MB download. Use only on footage you own or can edit.",
+                        fontSize = 10.sp, color = Quiet)
+                    Text(if (aiModel != null) "✓ AI model imported" else "Model required: LaMa FP32 ONNX (512 × 512)",
+                        fontSize = 11.sp, color = if (aiModel != null) Color(0xFF218D72) else Quiet)
+                    OutlinedButton(onClick = { aiModelPicker.launch("*/*") },
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+                        Icon(Icons.Filled.FolderOpen, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import verified LaMa ONNX model", fontSize = 11.sp)
+                    }
+                    Text("Official model: ${InpaintModel.REFERENCE_URL}", fontSize = 9.sp, color = Quiet)
+                    Text("AI output samples 12 fps, produces H.264/AAC MP4 and may show flicker. Maximum 3-minute input; use a short clip for best performance.",
+                        fontSize = 10.sp, color = Quiet)
+                    Button(
+                        onClick = {
+                            val video = source
+                            val model = aiModel
+                            if (video == null || model == null) {
+                                error = "Choose a video and import the supported LaMa model."
+                            } else if (!patchRegion) {
+                                error = "Enable the selected rectangle before AI object removal."
+                            } else if (!authorized) {
+                                error = "Confirm you have permission to modify this footage."
+                            } else {
+                                busy = true; error = ""; message = "AI inpainting frames on device…"; progress = 0f
+                                scope.launch {
+                                    val file = File(output, "${nextMediaStem(output)}-AI.mp4")
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            neuralInpaintVideo(video, model, file,
+                                                regionX.toDouble() * (1.0 - regionWidth),
+                                                regionY.toDouble() * (1.0 - regionHeight),
+                                                regionWidth.toDouble(), regionHeight.toDouble()) { pct ->
+                                                scope.launch(Dispatchers.Main) {
+                                                    progress = pct / 100f
+                                                    message = "AI processing ${pct.toInt()}%"
+                                                }
+                                            }
+                                            publishMedia(context, file,
+                                                context.getSharedPreferences("streamnest", Context.MODE_PRIVATE))
+                                        }
+                                        progress = 1f
+                                        message = "AI-edited video saved"
+                                        onComplete()
+                                    } catch (e: Exception) {
+                                        file.delete()
+                                        error = friendlyError(e.localizedMessage.orEmpty())
+                                        message = "AI object removal failed"
+                                    } finally { busy = false }
+                                }
+                            }
+                        },
+                        enabled = !busy && aiModel != null && source != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent)
+                    ) { Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Export AI-Corrected Video") }
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(Panel).padding(12.dp)) {
