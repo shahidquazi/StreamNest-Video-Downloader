@@ -72,6 +72,7 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -236,8 +237,10 @@ private fun StreamNestApp(
                                     val request = YoutubeDLRequest(url.trim()).apply {
                                         addOption("-o", File(output, "$base.%(ext)s").absolutePath)
                                         addOption("--no-playlist")
-                                        addOption("--retries", "2")
-                                        addOption("--fragment-retries", "2")
+                                        // Do not repeatedly hit a site returning HTTP 429.
+                                        // Recoverable network failures get one explicit retry below.
+                                        addOption("--retries", "0")
+                                        addOption("--fragment-retries", "0")
                                         addOption("--concurrent-fragments", if (prefs.getBoolean("fast-download", false)) "4" else "2")
                                         if (audioOnly) { addOption("-x"); addOption("--audio-format", "mp3") }
                                         else {
@@ -252,14 +255,38 @@ private fun StreamNestApp(
                                         try {
                                             val downloadStarted = android.os.SystemClock.elapsedRealtime()
                                             withContext(Dispatchers.IO) {
-                                                YoutubeDL.getInstance().execute(request, callback = { pct, eta, line ->
-                                                    scope.launch(Dispatchers.Main) {
-                                                        progress = (pct / 100f).coerceIn(0f, 1f)
-                                                        val matches = Regex("(?i)([0-9.]+(?:KiB|MiB|GiB|KB|MB|GB)/s|[0-9.]+%|[0-9.]+(?:KiB|MiB|GiB|KB|MB|GB))").findAll(line).map { it.value }.toList()
-                                                        detail = matches.joinToString(" · ")
-                                                        status = "${pct.toInt()}%${if (eta > 0) " · ${eta}s remaining" else ""}"
+                                                val lastFailure = java.util.concurrent.atomic.AtomicReference("")
+                                                var networkAttempts = 0
+                                                while (true) {
+                                                    try {
+                                                        YoutubeDL.getInstance().execute(request, callback = { pct, eta, line ->
+                                                            if (DownloaderDiagnostics.classify(line) != DownloadIssue.OTHER) {
+                                                                lastFailure.set(line)
+                                                            }
+                                                            scope.launch(Dispatchers.Main) {
+                                                                progress = (pct / 100f).coerceIn(0f, 1f)
+                                                                val matches = Regex("(?i)([0-9.]+(?:KiB|MiB|GiB|KB|MB|GB)/s|[0-9.]+%|[0-9.]+(?:KiB|MiB|GiB|KB|MB|GB))")
+                                                                    .findAll(line).map { it.value }.toList()
+                                                                detail = matches.joinToString(" · ")
+                                                                status = "${pct.toInt()}%${if (eta > 0) " · ${eta}s remaining" else ""}"
+                                                            }
+                                                        })
+                                                        break
+                                                    } catch (failure: Exception) {
+                                                        val sourceError = lastFailure.get().ifBlank {
+                                                            failure.localizedMessage.orEmpty()
+                                                        }
+                                                        val issue = DownloaderDiagnostics.classify(sourceError)
+                                                        if (networkAttempts >= 1 || !DownloaderDiagnostics.mayAutoRetry(issue)) {
+                                                            throw IllegalStateException(sourceError, failure)
+                                                        }
+                                                        networkAttempts++
+                                                        scope.launch(Dispatchers.Main) {
+                                                            status = "Temporary network error · retrying once"
+                                                        }
+                                                        delay(3000)
                                                     }
-                                                })
+                                                }
                                             }
                                             prefs.edit().putString("source:$base", url.trim()).putString("thumb:$base", thumbUrl).apply()
                                             val saved = output.listFiles().orEmpty().filter { it.nameWithoutExtension == base && it.extension.lowercase() in listOf("mp4", "webm", "mkv", "mp3", "m4a") }
