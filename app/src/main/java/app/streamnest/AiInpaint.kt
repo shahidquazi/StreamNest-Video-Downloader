@@ -1,0 +1,158 @@
+package app.streamnest
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.security.MessageDigest
+import kotlin.math.ceil
+
+/**
+ * Actual neural inpainting using a user-provided 512x512 LaMa FP32 ONNX model.
+ * The model is NOT bundled, fetched in secret, or substituted with a blur.
+ *
+ * Model reference: https://huggingface.co/sapienkit/LaMa-ONNX
+ * "image" Float32[1,3,512,512] RGB / 255
+ * "mask" Float32[1,1,512,512] binary (1=erase)
+ * output Float32[1,3,512,512] RGB in [0,255].
+ *
+ * Runtime inference is CPU intensive, especially for moving backgrounds.
+ */
+internal object InpaintModel {
+    const val MODEL_FILE = "lama_fp32.onnx"
+    const val REFERENCE_URL = "https://huggingface.co/sapienkit/LaMa-ONNX"
+    // SHA-256 of the published sapienkit/LaMa-ONNX FP32 weights.
+    const val SHA256 = "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"
+
+    fun installed(context: Context): File? =
+        File(context.filesDir, "ai/$MODEL_FILE").takeIf { it.isFile && it.length() > 10_000_000L }
+
+    suspend fun importFile(context: Context, uri: Uri): File = withContext(Dispatchers.IO) {
+        val folder = File(context.filesDir, "ai").apply { mkdirs() }
+        val temp = File(folder, "$MODEL_FILE.part")
+        val target = File(folder, MODEL_FILE)
+        temp.delete()
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                temp.outputStream().use { sink ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                        sink.write(buffer, 0, count)
+                    }
+                }
+            } ?: throw IllegalStateException("Model document cannot be opened.")
+            require(temp.length() > 10_000_000L) { "This is not a complete LaMa neural model." }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(actual == SHA256) {
+                "Model checksum does not match the supported LaMa FP32 model. Check the model source."
+            }
+            val environment = OrtEnvironment.getEnvironment()
+            OrtSession.SessionOptions().use { options ->
+                environment.createSession(temp.absolutePath, options).use { session ->
+                    require("image" in session.inputNames && "mask" in session.inputNames) {
+                        "The model is not the supported two-input LaMa variant."
+                    }
+                }
+            }
+            if (target.exists()) target.delete()
+            check(temp.renameTo(target)) { "Unable to save the verified model." }
+            target
+        } finally {
+            temp.delete()
+        }
+    }
+}
+
+internal class LaMaInpaint(private val file: File) : AutoCloseable {
+    private val env = OrtEnvironment.getEnvironment()
+    private val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
+    private val session: OrtSession = env.createSession(file.absolutePath, options)
+    private val dimension = 512
+    private val plane = dimension * dimension
+
+    init {
+        require("image" in session.inputNames && "mask" in session.inputNames) {
+            "Model requires image and mask inputs."
+        }
+    }
+
+    private fun directFloats(length: Int): FloatBuffer =
+        ByteBuffer.allocateDirect(length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    /**
+     * Coordinates are fractions of the frame and follow the touch-selection rectangle.
+     * The source is rescaled to 512x512 only for inference. The result is scaled
+     * back to the original frame size; the untouched pixels come from the original.
+     */
+    fun inpaint(frame: Bitmap, x: Double, y: Double, width: Double, height: Double): Bitmap {
+        require(!frame.isRecycled)
+        val scaled = Bitmap.createScaledBitmap(frame, dimension, dimension, true)
+        val pixels = IntArray(plane)
+        scaled.getPixels(pixels, 0, dimension, 0, 0, dimension, dimension)
+
+        val left = (x.coerceIn(0.0, 0.95) * dimension).toInt().coerceIn(0, dimension - 1)
+        val top = (y.coerceIn(0.0, 0.95) * dimension).toInt().coerceIn(0, dimension - 1)
+        val right = ceil((x + width).coerceIn(0.0, 1.0) * dimension).toInt().coerceIn(left + 1, dimension)
+        val bottom = ceil((y + height).coerceIn(0.0, 1.0) * dimension).toInt().coerceIn(top + 1, dimension)
+
+        val image = directFloats(plane * 3)
+        val mask = directFloats(plane)
+        for (i in pixels.indices) {
+            val argb = pixels[i]
+            image.put(i, Color.red(argb) / 255f)
+            image.put(plane + i, Color.green(argb) / 255f)
+            image.put(plane * 2 + i, Color.blue(argb) / 255f)
+            val px = i % dimension
+            val py = i / dimension
+            mask.put(i, if (px in left until right && py in top until bottom) 1f else 0f)
+        }
+
+        val tensorImage = OnnxTensor.createTensor(env, image, longArrayOf(1, 3, 512, 512))
+        val tensorMask = OnnxTensor.createTensor(env, mask, longArrayOf(1, 1, 512, 512))
+        val resultPixels = IntArray(plane)
+        try {
+            session.run(mapOf("image" to tensorImage, "mask" to tensorMask)).use { result ->
+                @Suppress("UNCHECKED_CAST")
+                val output = result[0].value as Array<Array<Array<FloatArray>>>
+                val rgb = output[0]
+                for (i in pixels.indices) {
+                    val px = i % dimension
+                    val py = i / dimension
+                    if (px in left until right && py in top until bottom) {
+                        val r = rgb[0][py][px].toInt().coerceIn(0, 255)
+                        val g = rgb[1][py][px].toInt().coerceIn(0, 255)
+                        val b = rgb[2][py][px].toInt().coerceIn(0, 255)
+                        resultPixels[i] = Color.rgb(r, g, b)
+                    } else resultPixels[i] = pixels[i]
+                }
+            }
+        } finally {
+            tensorImage.close()
+            tensorMask.close()
+        }
+
+        val rendered = Bitmap.createBitmap(resultPixels, dimension, dimension, Bitmap.Config.ARGB_8888)
+        val finalBitmap = Bitmap.createScaledBitmap(rendered, frame.width, frame.height, true)
+        rendered.recycle()
+        if (scaled != frame) scaled.recycle()
+        return finalBitmap
+    }
+
+    override fun close() {
+        session.close()
+        options.close()
+    }
+}
