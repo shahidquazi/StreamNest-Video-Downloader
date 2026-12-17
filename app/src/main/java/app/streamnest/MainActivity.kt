@@ -236,7 +236,7 @@ private fun StreamNestApp(
                                         addOption("--no-playlist")
                                         addOption("--retries", "2")
                                         addOption("--fragment-retries", "2")
-                                        addOption("--concurrent-fragments", "2")
+                                        addOption("--concurrent-fragments", if (prefs.getBoolean("fast-download", false)) "4" else "2")
                                         if (audioOnly) { addOption("-x"); addOption("--audio-format", "mp3") }
                                         else {
                                             val cap = if (quality > 0) "[height<=$quality]" else ""
@@ -616,7 +616,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) scope.launch { try { source = copyPickedVideo(context, uri, File(context.cacheDir, "edit-source-${System.nanoTime()}.mp4")); error = "" } catch (e: Exception) { error = e.localizedMessage.orEmpty() } } }
 
-    LaunchedEffect(initialUrl) { if (initialUrl.isNotBlank() && source == null) { busy = true; message = "Preparing linked video…"; try { source = fetchVideo(initialUrl, File(context.cacheDir, "linked-${System.nanoTime()}"), "source") { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }; message = "Video ready" } catch (e: Exception) { error = friendlyError(e.localizedMessage.orEmpty()); message = "Could not prepare video" } finally { busy = false } } }
+    LaunchedEffect(initialUrl) { if (initialUrl.isNotBlank() && source == null) { busy = true; message = "Preparing linked video…"; try { source = fetchVideo(initialUrl, File(context.cacheDir, "linked-${System.nanoTime()}"), "source", if (context.getSharedPreferences("streamnest", Context.MODE_PRIVATE).getBoolean("fast-download", false)) 4 else 2) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }; message = "Video ready" } catch (e: Exception) { error = friendlyError(e.localizedMessage.orEmpty()); message = "Could not prepare video" } finally { busy = false } } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = accent) }; Column { Text("Video studio", fontWeight = FontWeight.Bold, fontSize = 16.sp); Text("Local video tools", color = Quiet, fontSize = 10.sp) } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -862,10 +862,12 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
 private fun SettingsScreen(output: File, prefs: android.content.SharedPreferences, context: Context, accentIndex: Int, onAccent: (Int) -> Unit, onClearFiles: () -> Unit, onCacheCleared: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var autoPaste by remember { mutableStateOf(prefs.getBoolean("auto-paste", true)) }
+    var fastDownload by remember { mutableStateOf(prefs.getBoolean("fast-download", false)) }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }; prefs.edit().putString("download-tree", uri.toString()).apply() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Settings", "Privacy · storage · appearance") }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Auto-paste copied links", Modifier.weight(1f)); Switch(autoPaste, { autoPaste = it; prefs.edit().putBoolean("auto-paste", it).apply() }) } }
+        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Fast segmented download"); Text("Up to 4 concurrent fragments. Turn off if the site rate-limits requests.", fontSize = 10.sp, color = Quiet) }; Switch(fastDownload, { fastDownload = it; prefs.edit().putBoolean("fast-download", it).apply() }) } }
         item { ToolCard("Accent color", "Choose a live accent for the StreamNest interface", Icons.Filled.Palette, Glows[accentIndex]) { onAccent((accentIndex + 1) % Glows.size) } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { Glows.forEachIndexed { index, color -> Box(Modifier.size(34.dp).clip(CircleShape).background(color).clickable { onAccent(index) }, contentAlignment = Alignment.Center) { if (index == accentIndex) Icon(Icons.Filled.Check, null, tint = Ink, modifier = Modifier.size(18.dp)) } } } }
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp)) { Text("Gallery folder · Movies/Downloaded Videos", fontWeight = FontWeight.Bold, fontSize = 12.sp); Text(output.absolutePath, color = Quiet, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp)) } }
