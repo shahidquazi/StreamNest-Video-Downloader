@@ -152,6 +152,9 @@ internal data class EditSettings(
     val outputFps: Int = 30,
     val audioVolume: Double = 1.0,
     val fadeInSeconds: Double = 0.0,
+    val temperature: Double = 0.0,
+    val tint: Double = 0.0,
+    val gamma: Double = 1.0,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -168,6 +171,12 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     if (settings.brightness != 0.0 || settings.contrast != 1.0 || settings.saturation != 1.0) {
         filters += "eq=brightness=${settings.brightness}:contrast=${settings.contrast}:saturation=${settings.saturation}"
     }
+    if (settings.temperature != 0.0 || settings.tint != 0.0) {
+        val warmth = settings.temperature.coerceIn(-0.5, 0.5)
+        val green = settings.tint.coerceIn(-0.5, 0.5)
+        filters += "colorbalance=rm=${warmth}:gm=${green}:bm=${-warmth}"
+    }
+    if (settings.gamma != 1.0) filters += "eq=gamma=${settings.gamma.coerceIn(0.5, 1.8)}"
     if (settings.denoise) filters += "hqdn3d=3:2:4:3"
     if (settings.sharpen > 0.0) filters += "unsharp=5:5:${settings.sharpen.coerceIn(0.0, 1.0)}:5:5:0.0"
     if (settings.vignette) filters += "vignette=PI/6"
