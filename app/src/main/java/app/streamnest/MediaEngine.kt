@@ -240,7 +240,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     }
     val overlayTextFile = if (settings.overlayText.isNotBlank()) {
         File(output.parentFile ?: input.parentFile, output.nameWithoutExtension + ".overlay.txt").also {
-            it.writeText(settings.overlayText.take(140).replace("\\r", " ").replace("\\n", " "), Charsets.UTF_8)
+            it.writeText(settings.overlayText.take(140).replace("\r", " ").replace("\n", " "), Charsets.UTF_8)
         }
     } else null
     if (overlayTextFile != null) {
