@@ -538,6 +538,12 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var speed by remember { mutableFloatStateOf(if (shortcut == 7) 1.25f else 1f) }
     var compression by remember { mutableFloatStateOf(if (shortcut == 6) 30f else 24f) }
     var audioFormat by remember { mutableStateOf("mp3") }
+    var overlayText by remember { mutableStateOf("") }
+    var overlayColor by remember { mutableStateOf("white") }
+    var overlaySize by remember { mutableFloatStateOf(36f) }
+    var overlayPosition by remember { mutableStateOf("Bottom") }
+    var overlayStart by remember { mutableStateOf("0") }
+    var overlayEnd by remember { mutableStateOf("") }
     var authorized by remember { mutableStateOf(false) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
@@ -605,6 +611,28 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             } }
             item { SliderSetting("Playback speed", speed, 0.5f..2f, { speed = it }, accent, "%.2fx".format(speed)); SliderSetting("Compression (higher = smaller)", compression, 18f..35f, { compression = it }, accent, compression.toInt().toString()) }
             item { SliderSetting("Brightness", brightness, -0.3f..0.3f, { brightness = it }, accent, "%.2f".format(brightness)); SliderSetting("Contrast", contrast, 0.6f..1.5f, { contrast = it }, accent, "%.2f".format(contrast)); SliderSetting("Saturation", saturation, 0f..1.8f, { saturation = it }, accent, "%.2f".format(saturation)); SliderSetting("Sharpen", sharpen, 0f..1f, { sharpen = it }, accent, "%.2f".format(sharpen)) }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Add text overlay", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    OutlinedTextField(overlayText, { overlayText = it.take(140) }, Modifier.fillMaxWidth(), label = { Text("Text on video") }, maxLines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("white", "black", "yellow", "cyan", "red").forEach { color ->
+                            FilterChip(overlayColor == color, { overlayColor = color }, label = { Text(color.take(1).uppercase() + color.drop(1), fontSize = 9.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Top", "Center", "Bottom", "Left", "Right").forEach { position ->
+                            FilterChip(overlayPosition == position, { overlayPosition = position }, label = { Text(position, fontSize = 9.sp) })
+                        }
+                    }
+                    SliderSetting("Text size", overlaySize, 16f..96f, { overlaySize = it }, accent, overlaySize.toInt().toString())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(overlayStart, { overlayStart = it }, Modifier.weight(1f), label = { Text("Text starts (sec)", fontSize = 10.sp) }, singleLine = true)
+                        OutlinedTextField(overlayEnd, { overlayEnd = it }, Modifier.weight(1f), label = { Text("Text ends (sec)", fontSize = 10.sp) }, placeholder = { Text("End of clip") }, singleLine = true)
+                    }
+                    Text("Burned-in text appears in the exported video. Overlay preview is not yet rendered live.", fontSize = 10.sp, color = Quiet)
+                }
+            }
             if (watermark) item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Patch selected rectangle", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 12.sp); Checkbox(patchRegion, { patchRegion = it }, colors = CheckboxDefaults.colors(checkedColor = accent)) }
                 Text("Drag the yellow rectangle on the preview to move it. Drag its bottom-right handle to resize. The patch blends surrounding pixels; it is not AI removal.", color = Quiet, fontSize = 10.sp)
@@ -654,7 +682,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 val out = File(output, "${nextMediaStem(output)}.mp4")
                 busy = true; error = ""; progress = 0f; message = "Preparing export…"
                 scope.launch { try {
-                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt())
+                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull())
                     withContext(Dispatchers.IO) { editVideo(input, out, settings) { value -> scope.launch(Dispatchers.Main) { progress = value / 100f; message = "Rendering · ${value.toInt()}%" } } }
                     withContext(Dispatchers.IO) { publishMedia(context, out, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }; progress = 1f; message = "Export complete · ${out.length().toHumanSize()}"; onComplete()
                 } catch (e: Exception) { out.delete(); error = e.localizedMessage ?: "Export failed"; message = "Export failed" } finally { busy = false } }
