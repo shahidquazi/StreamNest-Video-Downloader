@@ -11,6 +11,7 @@ import com.arthenica.ffmpegkit.ReturnCode
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -35,14 +36,31 @@ internal suspend fun fetchVideo(url: String, folder: File, stem: String, concurr
     val request = YoutubeDLRequest(url.trim()).apply {
         addOption("-o", outputPattern)
         addOption("--no-playlist")
-        addOption("--retries", "2")
-        addOption("--fragment-retries", "2")
+        addOption("--retries", "0")
+        addOption("--fragment-retries", "0")
         addOption("--concurrent-fragments", concurrentFragments.coerceIn(1, 4).toString())
         addOption("-f", "bestvideo+bestaudio/best")
         addOption("--merge-output-format", "mp4")
     }
     withContext(Dispatchers.IO) {
-        YoutubeDL.getInstance().execute(request, callback = { percent, _, _ -> onProgress(percent.coerceIn(0f, 100f)) })
+        val diagnostic = java.util.concurrent.atomic.AtomicReference("")
+        var retries = 0
+        while (true) {
+            try {
+                YoutubeDL.getInstance().execute(request, callback = { percent, _, line ->
+                    if (DownloaderDiagnostics.classify(line) != DownloadIssue.OTHER) diagnostic.set(line)
+                    onProgress(percent.coerceIn(0f, 100f))
+                })
+                break
+            } catch (error: Exception) {
+                val message = diagnostic.get().ifBlank { error.localizedMessage.orEmpty() }
+                if (retries >= 1 || !DownloaderDiagnostics.mayAutoRetry(DownloaderDiagnostics.classify(message))) {
+                    throw IllegalStateException(message, error)
+                }
+                retries++
+                delay(3000)
+            }
+        }
     }
     return folder.listFiles()?.filter { it.isFile && it.nameWithoutExtension == stem && it.extension.lowercase() in listOf("mp4", "webm", "mkv", "mov") }?.maxByOrNull { it.lastModified() }
         ?: throw IllegalStateException("Download finished without a video file.")
