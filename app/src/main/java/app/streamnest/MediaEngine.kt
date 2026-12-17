@@ -196,6 +196,10 @@ internal data class EditSettings(
     val gamma: Double = 1.0,
     val effect: String = "None",
     val overlayFont: String = "Sans",
+    val stabilize: Boolean = false,
+    val interpolateFrames: Boolean = false,
+    val videoFadeInSeconds: Double = 0.0,
+    val videoFadeOutSeconds: Double = 0.0,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -223,6 +227,10 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         "Soft Glow" -> filters += "gblur=sigma=1.25,eq=brightness=0.03:saturation=1.10"
         "Film Grain" -> filters += "noise=alls=12:allf=t+u"
         else -> Unit
+    }
+    if (settings.stabilize) {
+        // FFmpeg's built-in single-pass translational deshake filter. May crop edges.
+        filters += "deshake=rx=16:ry=16:edge=mirror"
     }
     if (settings.denoise) filters += "hqdn3d=3:2:4:3"
     if (settings.sharpen > 0.0) filters += "unsharp=5:5:${settings.sharpen.coerceIn(0.0, 1.0)}:5:5:0.0"
@@ -282,7 +290,22 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     }
     if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
     if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
-    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=${settings.outputFps.coerceIn(24, 60)},format=yuv420p"
+    if (settings.interpolateFrames) {
+        // Optical flow smooths motion; some footage can show interpolation artifacts.
+        filters += "minterpolate=fps=60:mi_mode=mci"
+    }
+    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=${if (settings.interpolateFrames) 60 else settings.outputFps.coerceIn(24, 60)},format=yuv420p"
+    val sourceDuration = settings.endSeconds?.minus(settings.startSeconds)
+        ?: mediaDuration(input)?.minus(settings.startSeconds)
+    val finishedDuration = sourceDuration?.div(settings.speed.coerceAtLeast(0.1))
+    if (settings.videoFadeInSeconds > 0.0) {
+        val fade = settings.videoFadeInSeconds.coerceIn(0.0, 5.0)
+        filters += "fade=t=in:st=0:d=${fade}"
+    }
+    if (settings.videoFadeOutSeconds > 0.0 && finishedDuration != null && finishedDuration > 0.1) {
+        val fade = settings.videoFadeOutSeconds.coerceIn(0.0, minOf(5.0, finishedDuration / 2.0))
+        filters += "fade=t=out:st=${(finishedDuration - fade).coerceAtLeast(0.0)}:d=${fade}"
+    }
     val args = mutableListOf("-hide_banner", "-y")
     if (settings.startSeconds > 0.0) args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
     args += listOf("-i", input.absolutePath)
