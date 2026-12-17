@@ -1,0 +1,3 @@
+Work in progress, not release-ready. No APK built.
+Changes: clear link/reset, clipboard opt-out and auto-fill empty field, adaptive launcher icon, in-app playback dialog, inline downloaded preview reused by editor, bounded retries and two concurrent fragments, concise 429/auth errors, tool tile sizing, region coordinate double-scaling correction.
+Pending: actual Android compilation/device tests, touch rectangle selection, full unified editor, live effect preview, professional effects/audio/text, download performance benchmarking and global release review. Authentication restrictions cannot be guaranteed resolved. Static XML and source assertions only.
