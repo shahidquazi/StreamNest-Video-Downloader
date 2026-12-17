@@ -141,6 +141,12 @@ internal data class EditSettings(
     val outputHeight: Int,
     val speed: Double = 1.0,
     val crf: Int = 24,
+    val overlayText: String = "",
+    val overlayColor: String = "white",
+    val overlaySize: Int = 36,
+    val overlayPosition: String = "Bottom",
+    val overlayStart: Double = 0.0,
+    val overlayEnd: Double? = null,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -176,6 +182,28 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         "16:9" -> filters += "crop='min(iw,ih*1.7778)':'min(ih,iw*0.5625)'"
         "1:1" -> filters += "crop='min(iw,ih)':'min(iw,ih)'"
         "4:5" -> filters += "crop='min(iw,ih*0.8)':'min(ih,iw*1.25)'"
+    }
+    if (settings.overlayText.isNotBlank()) {
+        // Keep text length and FFmpeg filter characters bounded: no shell is involved.
+        val safeText = settings.overlayText.take(140).replace("\\", "\\\\")
+            .replace(":", "\\:").replace("'", "\\'").replace("%", "\\%")
+            .replace(",", "\\,").replace("\n", " ")
+        val textX = when (settings.overlayPosition) {
+            "Left" -> "18"
+            "Right" -> "w-text_w-18"
+            else -> "(w-text_w)/2"
+        }
+        val textY = when (settings.overlayPosition) {
+            "Top" -> "24"
+            "Center", "Left", "Right" -> "(h-text_h)/2"
+            else -> "h-text_h-35"
+        }
+        val color = when (settings.overlayColor.lowercase(Locale.US)) {
+            "black", "yellow", "cyan", "red", "white" -> settings.overlayColor.lowercase(Locale.US)
+            else -> "white"
+        }
+        val seconds = settings.overlayEnd?.let { "*lt(t,${it.coerceAtLeast(settings.overlayStart + 0.1)})" } ?: ""
+        filters += "drawtext=text='${safeText}':fontcolor=${color}:fontsize=${settings.overlaySize.coerceIn(16, 96)}:borderw=2:bordercolor=black:x=${textX}:y=${textY}:enable='gte(t,${settings.overlayStart.coerceAtLeast(0.0)})${seconds}'"
     }
     if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
     if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
