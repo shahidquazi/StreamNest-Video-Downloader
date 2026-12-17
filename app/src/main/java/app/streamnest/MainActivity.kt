@@ -715,7 +715,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     if (showEditedPreview && previewResult?.exists() == true) {
                         LocalVideoPreview(previewResult!!)
                     } else {
-                        LiveColorVideoPreview(source!!, brightness, contrast, saturation, temperature, tint)
+                        LiveColorVideoPreview(source!!, brightness, contrast, saturation, temperature, tint, effect)
                     }
                     if (watermark && patchRegion && !showEditedPreview) Canvas(
                         modifier = Modifier.fillMaxSize()
