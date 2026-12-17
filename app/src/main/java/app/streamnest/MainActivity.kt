@@ -630,9 +630,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 Text("Preview shows settings used when it was rendered. Render again after making changes.", fontSize = 10.sp, color = Quiet)
             }
             if (source != null) item {
-                if (watermark) Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
+                Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
                     LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
-                    Canvas(
+                    if (watermark && !showEditedPreview) Canvas(
                         modifier = Modifier.fillMaxSize()
                             .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
                             .pointerInput(patchRegion) {
@@ -665,7 +665,28 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             drawCircle(Color(0xFFFFD42A), radius = 11.dp.toPx(), center = Offset(x + w, y + h))
                         }
                     }
-                } else LocalVideoPreview(if (showEditedPreview && previewResult?.exists() == true) previewResult!! else source!!)
+                    if (overlayText.isNotBlank() && !showEditedPreview) {
+                        val textAlignment = when (overlayPosition) {
+                            "Top" -> Alignment.TopCenter
+                            "Left" -> Alignment.CenterStart
+                            "Right" -> Alignment.CenterEnd
+                            "Center" -> Alignment.Center
+                            else -> Alignment.BottomCenter
+                        }
+                        val textColor = when (overlayColor) {
+                            "black" -> Color.Black
+                            "yellow" -> Color.Yellow
+                            "cyan" -> Color.Cyan
+                            "red" -> Color.Red
+                            else -> Color.White
+                        }
+                        Text(overlayText, Modifier.align(textAlignment).padding(9.dp)
+                            .background(Color.Black.copy(alpha = .28f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                            color = textColor, fontWeight = FontWeight.Bold,
+                            fontSize = overlaySize.coerceIn(16f, 96f).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
