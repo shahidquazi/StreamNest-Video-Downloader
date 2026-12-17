@@ -46,7 +46,7 @@ jobs:
             adb shell wm size 360x800
             adb shell wm density 160
             adb shell am start -n app.streamnest/.MainActivity
-            sleep 4
+            sleep 12
             adb exec-out screencap -p > ui-captures/home-360dp.png
             adb shell wm size 412x915
             adb shell wm density 160
