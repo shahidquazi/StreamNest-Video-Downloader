@@ -760,7 +760,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                                 it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()?.div(1000.0)
                                             }
                                         } ?: throw IllegalStateException("Unable to read source duration.")
-                                        require(second < duration - 0.2) { "Split must be before the video's end." }
+                                        EditorValidation.validateSplit(second, duration)
                                         val base = captureEdit()
                                         withContext(Dispatchers.IO) {
                                             editVideo(input, first, base.copy(startSeconds = 0.0, endSeconds = second)) { pct ->
