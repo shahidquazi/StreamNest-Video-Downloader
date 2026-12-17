@@ -2,6 +2,8 @@ package app.streamnest
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
@@ -45,6 +47,31 @@ internal suspend fun fetchVideo(url: String, folder: File, stem: String, onProgr
         ?: throw IllegalStateException("Download finished without a video file.")
 }
 
+/**
+ * Checks the container's actual encoded tracks, not its .mp4 extension.
+ * Android's extractor recognizes AVC + AAC on supported Android versions.
+ * This is a structural check, not a substitute for testing CapCut itself.
+ */
+internal fun verifyEditorCompatibleMp4(file: File, requireAudio: Boolean) {
+    require(file.exists() && file.length() >= 4096L) { "MP4 output is empty or incomplete." }
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(file.absolutePath)
+        var avc = false
+        var aac = false
+        for (i in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(i)
+            val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (mime == "video/avc") avc = true
+            if (mime == "audio/mp4a-latm") aac = true
+        }
+        check(avc) { "MP4 verification failed: expected H.264/AVC video." }
+        check(!requireAudio || aac) { "MP4 verification failed: expected AAC audio." }
+    } finally {
+        extractor.release()
+    }
+}
+
 // Normalize the actual streams, not just the filename/container.
 internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProgress: (Float) -> Unit): File {
     val target = File(input.parentFile, input.nameWithoutExtension + ".mp4")
@@ -57,7 +84,8 @@ internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProg
     args += listOf("-map_metadata", "-1", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", temp.absolutePath)
     try {
         runFfmpeg(args.toTypedArray(), temp, mediaDuration(input), onProgress)
-        // Same-directory rename is atomic on Android/Linux; keep the source on failure.
+        verifyEditorCompatibleMp4(temp, keepAudio && hasAudio(input))
+        // Keep the original on failed encoding or validation.
         check(temp.renameTo(target)) { "Could not finalize compatible MP4." }
         if (input != target) input.delete()
         return target
@@ -250,6 +278,8 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     }
     args += listOf("-movflags", "+faststart", output.absolutePath)
     runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
+    try { verifyEditorCompatibleMp4(output, requireAudio = false) }
+    catch (e: Exception) { output.delete(); throw e }
 }
 
 private fun videoDimensions(file: File): Pair<Int, Int> = readMediaMetadata(file) { retriever ->
