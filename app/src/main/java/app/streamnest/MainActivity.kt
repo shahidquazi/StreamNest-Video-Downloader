@@ -718,7 +718,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                     Text("Color looks", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("Original", "Cinematic", "Warm", "Vintage").forEach { choice ->
                             FilterChip(filterPreset == choice, {
                                 filterPreset = choice
@@ -744,12 +744,12 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                     Text("Add text overlay", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     OutlinedTextField(overlayText, { overlayText = it.take(140) }, Modifier.fillMaxWidth(), label = { Text("Text on video") }, maxLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("white", "black", "yellow", "cyan", "red").forEach { color ->
                             FilterChip(overlayColor == color, { overlayColor = color }, label = { Text(color.take(1).uppercase() + color.drop(1), fontSize = 9.sp) })
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("Top", "Center", "Bottom", "Left", "Right").forEach { position ->
                             FilterChip(overlayPosition == position, { overlayPosition = position }, label = { Text(position, fontSize = 9.sp) })
                         }
@@ -844,7 +844,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 val out = File(output, "${nextMediaStem(output)}.mp4")
                 busy = true; error = ""; progress = 0f; message = "Preparing export…"
                 scope.launch { try {
-                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette)
+                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble(), temperature.toDouble(), tint.toDouble(), gamma.toDouble())
                     withContext(Dispatchers.IO) { editVideo(input, out, settings) { value -> scope.launch(Dispatchers.Main) { progress = value / 100f; message = "Rendering · ${value.toInt()}%" } } }
                     withContext(Dispatchers.IO) { publishMedia(context, out, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }; progress = 1f; message = "Export complete · ${out.length().toHumanSize()}"; onComplete()
                 } catch (e: Exception) { out.delete(); error = e.localizedMessage ?: "Export failed"; message = "Export failed" } finally { busy = false } }
