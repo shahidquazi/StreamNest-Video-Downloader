@@ -542,6 +542,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var brightness by remember { mutableFloatStateOf(if (enhancer) 0.04f else 0f) }
     var brightnessKeyframesEnabled by remember { mutableStateOf(false) }
     var brightnessKeyframeEnd by remember { mutableFloatStateOf(0f) }
+    var timeline by remember { mutableStateOf(TimelineSequence.default(60.0)) }
     var contrast by remember { mutableFloatStateOf(if (enhancer) 1.08f else 1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
     var sharpen by remember { mutableFloatStateOf(0f) }
@@ -636,7 +637,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         exportFps, audioVolume.toDouble(), fadeIn.toDouble(),
         temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont,
         stabilize, interpolateFrames, videoFadeIn.toDouble(), videoFadeOut.toDouble(),
-        if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null
+        if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null,
+        timeline.clips.firstOrNull { it.id == "color-effects" }?.keyframes.orEmpty()
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -659,6 +661,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         videoFadeIn = value.videoFadeInSeconds.toFloat(); videoFadeOut = value.videoFadeOutSeconds.toFloat()
         brightnessKeyframesEnabled = value.endBrightnessKeyframe != null
         brightnessKeyframeEnd = value.endBrightnessKeyframe?.toFloat() ?: 0f
+        timeline.clips.firstOrNull { it.id == "color-effects" }?.let { clip ->
+            timeline = timeline.update(clip.copy(keyframes = value.brightnessFrames))
+        }
     }
     val currentEdit = captureEdit()
     LaunchedEffect(currentEdit) {
@@ -669,6 +674,24 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         restoringEdit = false
     }
 
+    LaunchedEffect(source?.absolutePath) {
+        val selected = source ?: return@LaunchedEffect
+        val duration = withContext(Dispatchers.IO) {
+            runCatching {
+                readMediaMetadata(selected) { it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()?.div(1000.0) }
+            }.getOrNull()
+        }?.takeIf { it.isFinite() && it > 0.1 } ?: 60.0
+        timeline = TimelineSequence.default(duration)
+    }
+    LaunchedEffect(overlayText, overlayStart, overlayEnd, timeline.durationSeconds) {
+        timeline = if (overlayText.isBlank()) timeline.remove("text-overlay") else {
+            val startAt = (overlayStart.toDoubleOrNull() ?: 0.0).coerceIn(0.0, (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
+            val until = (overlayEnd.toDoubleOrNull() ?: timeline.durationSeconds).coerceIn(startAt + 0.1, timeline.durationSeconds)
+            val clip = TimelineClip("text-overlay", TrackType.TEXT, "text", startAt, until - startAt)
+            timeline.remove("text-overlay").add(clip)
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) scope.launch { try { source = copyPickedVideo(context, uri, File(context.cacheDir, "edit-source-${System.nanoTime()}.mp4")); error = "" } catch (e: Exception) { error = e.localizedMessage.orEmpty() } } }
 
     LaunchedEffect(initialUrl) { if (initialUrl.isNotBlank() && source == null) { busy = true; message = "Preparing linked video…"; try { source = fetchVideo(initialUrl, File(context.cacheDir, "linked-${System.nanoTime()}"), "source", if (context.getSharedPreferences("streamnest", Context.MODE_PRIVATE).getBoolean("fast-download", false)) 4 else 2) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }; message = "Video ready" } catch (e: Exception) { error = friendlyError(e.localizedMessage.orEmpty()); message = "Could not prepare video" } finally { busy = false } } }
@@ -676,6 +699,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = accent) }; Column { Text("Video studio", fontWeight = FontWeight.Bold, fontSize = 16.sp); Text("Local video tools", color = Quiet, fontSize = 10.sp) } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { if (source != null) LocalThumb(source!!, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp))) else Box(Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp)).background(Panel2), contentAlignment = Alignment.Center) { Icon(Icons.Filled.VideoFile, null, tint = accent) }; Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Text(source?.name ?: "Choose a video from Gallery", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold); Text("Source remains untouched; export creates a new MP4.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }; OutlinedButton(onClick = { picker.launch("video/*") }) { Text("Choose", fontSize = 10.sp) } } } }
+            if (source != null) item {
+                MultiTrackTimeline(timeline, brightness) { timeline = it }
+            }
             if (previewResult?.exists() == true) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!showEditedPreview, { showEditedPreview = false }, label = { Text("Original") })
