@@ -19,6 +19,8 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Brightness
+import androidx.media3.effect.GaussianBlur
+import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.RgbAdjustment
@@ -38,8 +40,11 @@ private fun previewColorEffects(
     saturation: Float,
     temperature: Float,
     tint: Float,
+    effect: String,
 ): List<Effect> {
     val effects = mutableListOf<Effect>()
+    if (effect == "Monochrome") effects += RgbFilter.createGrayscaleFilter()
+    if (effect == "Soft Glow") effects += GaussianBlur(1.25f)
     if (brightness != 0f) effects += Brightness(brightness.coerceIn(-0.3f, 0.3f))
     if (contrast != 1f) effects += Contrast((contrast - 1f).coerceIn(-0.4f, 0.5f))
     if (saturation != 1f) effects += HslAdjustment.Builder()
@@ -61,19 +66,20 @@ internal fun LiveColorVideoPreview(
     saturation: Float,
     temperature: Float,
     tint: Float,
+    effect: String,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
         ExoPlayer.Builder(context).build().apply {
-            setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint))
+            setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect))
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             prepare()
             playWhenReady = false
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    LaunchedEffect(player, brightness, contrast, saturation, temperature, tint) {
+    LaunchedEffect(player, brightness, contrast, saturation, temperature, tint, effect) {
         player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint))
     }
     AndroidView(
