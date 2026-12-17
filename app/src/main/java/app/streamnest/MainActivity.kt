@@ -1141,15 +1141,7 @@ private fun shareToWhatsApp(file: File, source: String?, context: Context) {
 }
 
 private fun mediaMime(file: File): String = when (file.extension.lowercase()) { "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "aac" -> "audio/aac"; "wav" -> "audio/wav"; else -> "video/mp4" }
-private fun friendlyError(error: String): String = when {
-    "429" in error -> "Source is rate limiting requests. Wait before trying again."
-    "not a bot" in error || "Sign in" in error -> "Source requires authentication. Use an authorized local video instead."
-    "403" in error -> "Source blocked this request (403). Try another supported link."
-    "Unable to download webpage" in error -> "Could not load the page. Check the link or network."
-    "Unsupported URL" in error || "No suitable extractor" in error -> "This site is not supported by the current downloader."
-    error.isBlank() -> "Processing failed. Check the link and try again."
-    else -> error.take(220)
-}
+private fun friendlyError(error: String): String = DownloaderDiagnostics.userMessage(error)
 
 @Composable
 private fun ScreenTitle(title: String, subtitle: String) { Column(Modifier.padding(bottom = 3.dp)) { Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold); Text(subtitle, color = Quiet, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp)) } }
