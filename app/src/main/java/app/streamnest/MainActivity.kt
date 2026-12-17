@@ -166,7 +166,9 @@ private fun StreamNestApp(
     LaunchedEffect(candidate, tab, busy) {
         if (tab == 0 && !busy && candidate != lastClipboard && (candidate.startsWith("https://") || candidate.startsWith("http://"))) {
             lastClipboard = candidate
-            if (url.isBlank()) resetLink(candidate)
+            // Reopening StreamNest after copying a new URL should replace the old link.
+            // The setting remains opt-out, and an unchanged clipboard is ignored.
+            if (candidate != url) resetLink(candidate)
         }
     }
 
@@ -248,6 +250,7 @@ private fun StreamNestApp(
                                     busy = true; progress = 0f; detail = ""; status = "Starting download…"
                                     scope.launch {
                                         try {
+                                            val downloadStarted = android.os.SystemClock.elapsedRealtime()
                                             withContext(Dispatchers.IO) {
                                                 YoutubeDL.getInstance().execute(request, callback = { pct, eta, line ->
                                                     scope.launch(Dispatchers.Main) {
@@ -261,6 +264,11 @@ private fun StreamNestApp(
                                             prefs.edit().putString("source:$base", url.trim()).putString("thumb:$base", thumbUrl).apply()
                                             val saved = output.listFiles().orEmpty().filter { it.nameWithoutExtension == base && it.extension.lowercase() in listOf("mp4", "webm", "mkv", "mp3", "m4a") }
                                             check(saved.isNotEmpty()) { "No downloaded media file was found." }
+                                            val downloadSeconds = ((android.os.SystemClock.elapsedRealtime() - downloadStarted) / 1000.0).coerceAtLeast(0.1)
+                                            val downloadedBytes = saved.sumOf { it.length() }
+                                            val transferMbps = downloadedBytes * 8.0 / downloadSeconds / 1_000_000.0
+                                            detail = "Average download: ${"%.1f".format(java.util.Locale.US, transferMbps)} Mbps"
+
                                             if (!audioOnly) { status = "Preparing editor-compatible MP4…"; progress = 0f }
                                             withContext(Dispatchers.IO) {
                                                 saved.forEach { file ->
