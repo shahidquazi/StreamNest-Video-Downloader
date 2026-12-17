@@ -1,0 +1,235 @@
+package app.streamnest
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal suspend fun copyPickedVideo(context: Context, uri: Uri, destination: File): File = withContext(Dispatchers.IO) {
+    destination.parentFile?.mkdirs()
+    context.contentResolver.openInputStream(uri).use { input ->
+        requireNotNull(input) { "The selected video could not be opened." }.use { source ->
+            destination.outputStream().use { sink -> source.copyTo(sink) }
+        }
+    }
+    destination
+}
+
+internal suspend fun fetchVideo(url: String, folder: File, stem: String, onProgress: (Float) -> Unit): File {
+    require(url.startsWith("https://") || url.startsWith("http://")) { "Enter a valid https:// or http:// link." }
+    folder.mkdirs()
+    val outputPattern = File(folder, "$stem.%(ext)s").absolutePath
+    val request = YoutubeDLRequest(url.trim()).apply {
+        addOption("-o", outputPattern)
+        addOption("--no-playlist")
+        addOption("--retries", "2")
+        addOption("--fragment-retries", "2")
+        addOption("--concurrent-fragments", "2")
+        addOption("-f", "bestvideo+bestaudio/best")
+        addOption("--merge-output-format", "mp4")
+    }
+    withContext(Dispatchers.IO) {
+        YoutubeDL.getInstance().execute(request, callback = { percent, _, _ -> onProgress(percent.coerceIn(0f, 100f)) })
+    }
+    return folder.listFiles()?.filter { it.isFile && it.nameWithoutExtension == stem && it.extension.lowercase() in listOf("mp4", "webm", "mkv", "mov") }?.maxByOrNull { it.lastModified() }
+        ?: throw IllegalStateException("Download finished without a video file.")
+}
+
+// Normalize the actual streams, not just the filename/container.
+internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProgress: (Float) -> Unit): File {
+    val target = File(input.parentFile, input.nameWithoutExtension + ".mp4")
+    val temp = File(input.parentFile, input.nameWithoutExtension + ".compat.tmp.mp4")
+    val args = mutableListOf("-hide_banner", "-y", "-fflags", "+genpts", "-i", input.absolutePath,
+        "-map", "0:v:0", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30,format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-tag:v", "avc1")
+    if (keepAudio) args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "192k")
+    else args += "-an"
+    args += listOf("-map_metadata", "-1", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", temp.absolutePath)
+    try {
+        runFfmpeg(args.toTypedArray(), temp, mediaDuration(input), onProgress)
+        // Same-directory rename is atomic on Android/Linux; keep the source on failure.
+        check(temp.renameTo(target)) { "Could not finalize compatible MP4." }
+        if (input != target) input.delete()
+        return target
+    } finally { temp.delete() }
+}
+
+internal suspend fun mergeBlackTextOverVideo(
+    background: File,
+    voiceAndText: File,
+    destination: File,
+    overlayColor: String,
+    backgroundVolume: Double,
+    voiceVolume: Double,
+    onProgress: (Float) -> Unit,
+): Unit {
+    val bgAudio = hasAudio(background)
+    val voiceAudio = hasAudio(voiceAndText)
+    val args = mutableListOf("-hide_banner", "-y", "-stream_loop", "-1", "-i", background.absolutePath, "-i", voiceAndText.absolutePath,
+        "-filter_complex", mergeFilter(overlayColor, bgAudio, voiceAudio, backgroundVolume, voiceVolume))
+    args += listOf("-map", "[v]")
+    if (bgAudio && voiceAudio) args += listOf("-map", "[a]")
+    else if (bgAudio) args += listOf("-map", "[bgA]")
+    else if (voiceAudio) args += listOf("-map", "[voiceA]")
+    else args += listOf("-an")
+    args += listOf("-shortest")
+    val audioArgs = if (bgAudio || voiceAudio) listOf("-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k") else emptyList()
+    val muxArgs = listOf("-movflags", "+faststart", destination.absolutePath)
+    val duration = mediaDuration(voiceAndText)
+    duration?.takeIf { it > 0.0 }?.let { seconds -> args += listOf("-t", String.format(Locale.US, "%.3f", seconds)) }
+    try {
+        runFfmpeg((args + listOf("-c:v", "h264_mediacodec", "-b:v", "8M", "-g", "60", "-r", "30", "-pix_fmt", "yuv420p") + audioArgs + muxArgs).toTypedArray(), destination, duration, onProgress)
+    } catch (hardwareError: Exception) {
+        destination.delete()
+        runFfmpeg((args + listOf("-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-maxrate", "8M", "-bufsize", "16M", "-r", "30", "-pix_fmt", "yuv420p") + audioArgs + muxArgs).toTypedArray(), destination, duration, onProgress)
+    }
+}
+
+private fun mergeFilter(color: String, bgAudio: Boolean, voiceAudio: Boolean, bgVolume: Double, voiceVolume: Double): String {
+    val recolor = when (color) {
+        "White" -> "lutrgb=r=255:g=255:b=255,"
+        "Gold" -> "lutrgb=r=255:g=191:b=36,"
+        "Cyan" -> "lutrgb=r=46:g=225:b=255,"
+        "Pink" -> "lutrgb=r=255:g=96:b=183,"
+        else -> ""
+    }
+    var graph = "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1[bg];" +
+        "[1:v]scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=rgba," +
+        "colorkey=0x000000:0.12:0.08,${recolor}setpts=PTS-STARTPTS[fg];" +
+        "[bg][fg]overlay=0:0:shortest=1,format=yuv420p[v]"
+    if (bgAudio) graph += ";[0:a:0]volume=${bgVolume.coerceIn(0.0, 2.0)}[bgA]"
+    if (voiceAudio) graph += ";[1:a:0]volume=${voiceVolume.coerceIn(0.0, 2.0)}[voiceA]"
+    if (bgAudio && voiceAudio) graph += ";[bgA][voiceA]amix=inputs=2:duration=longest:dropout_transition=2[a]"
+    return graph
+}
+
+private fun hasAudio(file: File): Boolean = runCatching {
+    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(file.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes" }
+}.getOrDefault(false)
+
+private fun mediaDuration(file: File): Double? = runCatching {
+    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(file.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDouble()?.div(1000.0) }
+}.getOrNull()
+
+internal data class EditSettings(
+    val startSeconds: Double,
+    val endSeconds: Double?,
+    val rotation: Int,
+    val flipHorizontal: Boolean,
+    val flipVertical: Boolean,
+    val mute: Boolean,
+    val brightness: Double,
+    val contrast: Double,
+    val saturation: Double,
+    val sharpen: Double,
+    val cropAspect: String,
+    val patchRegion: Boolean,
+    val regionX: Double,
+    val regionY: Double,
+    val regionWidth: Double,
+    val regionHeight: Double,
+    val outputHeight: Int,
+    val speed: Double = 1.0,
+    val crf: Int = 24,
+)
+
+internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
+    require(settings.startSeconds >= 0.0) { "Trim start must be zero or more." }
+    require(settings.endSeconds == null || settings.endSeconds > settings.startSeconds) { "Trim end must be after trim start." }
+    val filters = mutableListOf<String>()
+    when ((settings.rotation % 360 + 360) % 360) {
+        90 -> filters += "transpose=clock"
+        180 -> filters += "hflip,vflip"
+        270 -> filters += "transpose=cclock"
+    }
+    if (settings.flipHorizontal) filters += "hflip"
+    if (settings.flipVertical) filters += "vflip"
+    if (settings.brightness != 0.0 || settings.contrast != 1.0 || settings.saturation != 1.0) {
+        filters += "eq=brightness=${settings.brightness}:contrast=${settings.contrast}:saturation=${settings.saturation}"
+    }
+    if (settings.sharpen > 0.0) filters += "unsharp=5:5:${settings.sharpen.coerceIn(0.0, 1.0)}:5:5:0.0"
+    if (settings.patchRegion) {
+        val w = settings.regionWidth.coerceIn(0.05, 0.45)
+        val h = settings.regionHeight.coerceIn(0.05, 0.45)
+        val dimensions = videoDimensions(input)
+        val rotated = settings.rotation % 180 != 0
+        val frameWidth = if (rotated) dimensions.second else dimensions.first
+        val frameHeight = if (rotated) dimensions.first else dimensions.second
+        val boxWidth = (frameWidth * w).toInt().coerceAtLeast(2)
+        val boxHeight = (frameHeight * h).toInt().coerceAtLeast(2)
+        val x = (frameWidth * settings.regionX.coerceIn(0.0, 1.0 - w)).toInt().coerceIn(0, frameWidth - boxWidth)
+        val y = (frameHeight * settings.regionY.coerceIn(0.0, 1.0 - h)).toInt().coerceIn(0, frameHeight - boxHeight)
+        filters += "delogo=x=$x:y=$y:w=$boxWidth:h=$boxHeight:show=0"
+    }
+    when (settings.cropAspect) {
+        "9:16" -> filters += "crop='min(iw,ih*0.5625)':'min(ih,iw*1.7778)'"
+        "16:9" -> filters += "crop='min(iw,ih*1.7778)':'min(ih,iw*0.5625)'"
+        "1:1" -> filters += "crop='min(iw,ih)':'min(iw,ih)'"
+        "4:5" -> filters += "crop='min(iw,ih*0.8)':'min(ih,iw*1.25)'"
+    }
+    if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
+    if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
+    filters += "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30,format=yuv420p"
+    val args = mutableListOf("-hide_banner", "-y")
+    if (settings.startSeconds > 0.0) args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
+    args += listOf("-i", input.absolutePath)
+    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", (end - settings.startSeconds) / settings.speed)) }
+    args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
+    if (settings.mute) args += listOf("-an") else args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k")
+    if (!settings.mute && settings.speed != 1.0) args += listOf("-af", "atempo=${settings.speed}")
+    args += listOf("-movflags", "+faststart", output.absolutePath)
+    runFfmpeg(args.toTypedArray(), output, settings.endSeconds?.minus(settings.startSeconds)?.div(settings.speed), onProgress)
+}
+
+private fun videoDimensions(file: File): Pair<Int, Int> = MediaMetadataRetriever().use { retriever ->
+    retriever.setDataSource(file.absolutePath)
+    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+    require(width > 0 && height > 0) { "Could not read the selected video's frame size." }
+    width to height
+}
+
+private suspend fun runFfmpeg(
+    args: Array<String>,
+    output: File,
+    durationSeconds: Double?,
+    onProgress: (Float) -> Unit,
+) = suspendCancellableCoroutine<Unit> { continuation ->
+    output.parentFile?.mkdirs()
+    try {
+        FFmpegKit.executeWithArgumentsAsync(args, { session ->
+            val returnCode = session.returnCode
+            if (ReturnCode.isSuccess(returnCode)) {
+                val hasVideoOutput = output.exists() && output.length() > 4096L && runCatching {
+                    MediaMetadataRetriever().use { retriever -> retriever.setDataSource(output.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes" }
+                }.getOrDefault(false)
+                if (hasVideoOutput) { if (continuation.isActive) continuation.resume(Unit) }
+                else { output.delete(); if (continuation.isActive) continuation.resumeWithException(IllegalStateException("Export finished without a playable video track.")) }
+            }
+            else {
+                output.delete()
+                val details = session.output.orEmpty().lineSequence().filter { it.contains("Error", true) || it.contains("Invalid", true) }.toList().takeLast(3).joinToString(" ")
+                val message = if (details.isBlank()) "Media processing failed (${returnCode?.value ?: "unknown"})." else details.take(240)
+                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(message))
+            }
+        }, null, { stats ->
+            if (durationSeconds != null && durationSeconds > 0.0) {
+                onProgress((stats.time / 1000.0 / durationSeconds * 100.0).toFloat().coerceIn(0f, 99.5f))
+            }
+        })
+        continuation.invokeOnCancellation { FFmpegKit.cancel() }
+    } catch (e: Exception) {
+        output.delete()
+        if (continuation.isActive) continuation.resumeWithException(e)
+    }
+}
