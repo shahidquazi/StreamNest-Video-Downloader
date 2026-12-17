@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaCodecInfo
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
@@ -72,24 +73,103 @@ internal fun verifyEditorCompatibleMp4(file: File, requireAudio: Boolean) {
     }
 }
 
+/**
+ * Fast stream-copy is allowed only when the existing MP4 contains an ordinary
+ * 8-bit AVC profile, AAC audio (when requested) and approximately CFR timestamps.
+ * Uncertain formats fall back to transcode for a conservative CapCut export.
+ */
+private fun isSafeForFastRemux(input: File, keepAudio: Boolean): Boolean = runCatching {
+    if (input.extension.lowercase(Locale.US) != "mp4") return@runCatching false
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(input.absolutePath)
+        var videoTrack = -1
+        var audioMime: String? = null
+        for (i in 0 until extractor.trackCount) {
+            val fmt = extractor.getTrackFormat(i)
+            val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (mime.startsWith("audio/") && audioMime == null) audioMime = mime
+            if (mime == "video/avc" && videoTrack < 0) {
+                val width = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                val height = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                if (width !in 2..3840 || height !in 2..2160) return@runCatching false
+                if (!fmt.containsKey(MediaFormat.KEY_PROFILE)) return@runCatching false
+                val profile = fmt.getInteger(MediaFormat.KEY_PROFILE)
+                val ordinary = setOf(
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileMain,
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+                )
+                if (profile !in ordinary) return@runCatching false
+                videoTrack = i
+            }
+        }
+        if (videoTrack < 0) return@runCatching false
+        if (keepAudio && audioMime != null && audioMime != "audio/mp4a-latm") return@runCatching false
+        extractor.selectTrack(videoTrack)
+        val gaps = mutableListOf<Long>()
+        var previous = -1L
+        repeat(120) {
+            val pts = extractor.sampleTime
+            if (pts < 0L) return@repeat
+            if (previous >= 0) {
+                val delta = pts - previous
+                if (delta <= 0) return@runCatching false
+                gaps += delta
+            }
+            previous = pts
+            if (!extractor.advance()) return@repeat
+        }
+        if (gaps.size < 8) return@runCatching false
+        val average = gaps.average()
+        val tolerance = maxOf(2500.0, average * 0.15)
+        gaps.all { kotlin.math.abs(it - average) <= tolerance }
+    } finally {
+        extractor.release()
+    }
+}.getOrDefault(false)
+
 // Normalize the actual streams, not just the filename/container.
 internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProgress: (Float) -> Unit): File {
     val target = File(input.parentFile, input.nameWithoutExtension + ".mp4")
     val temp = File(input.parentFile, input.nameWithoutExtension + ".compat.tmp.mp4")
-    val args = mutableListOf("-hide_banner", "-y", "-fflags", "+genpts", "-i", input.absolutePath,
-        "-map", "0:v:0", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30,format=yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-tag:v", "avc1")
-    if (keepAudio) args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "192k")
-    else args += "-an"
-    args += listOf("-map_metadata", "-1", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", temp.absolutePath)
+    val expectsAudio = keepAudio && hasAudio(input)
+    val standardTail = listOf("-map_metadata", "-1", "-avoid_negative_ts", "make_zero",
+        "-movflags", "+faststart", temp.absolutePath)
+    val common = listOf("-hide_banner", "-y", "-fflags", "+genpts", "-i", input.absolutePath,
+        "-map", "0:v:0")
+    val remuxArgs = common + (if (keepAudio) listOf("-map", "0:a:0?", "-c:a", "copy") else listOf("-an")) +
+        listOf("-c:v", "copy") + standardTail
+    val encodeArgs = common + listOf("-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,fps=30,format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-profile:v", "high", "-tag:v", "avc1") +
+        (if (keepAudio) listOf("-map", "0:a:0?", "-c:a", "aac",
+            "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "192k")
+        else listOf("-an")) + standardTail
+
     try {
-        runFfmpeg(args.toTypedArray(), temp, mediaDuration(input), onProgress)
-        verifyEditorCompatibleMp4(temp, keepAudio && hasAudio(input))
-        // Keep the original on failed encoding or validation.
+        var converted = false
+        if (isSafeForFastRemux(input, keepAudio)) {
+            try {
+                runFfmpeg(remuxArgs.toTypedArray(), temp, mediaDuration(input), onProgress)
+                verifyEditorCompatibleMp4(temp, expectsAudio)
+                converted = true
+            } catch (_: Exception) {
+                temp.delete()
+                // The original media is still intact; try the full compatibility transcode.
+            }
+        }
+        if (!converted) {
+            runFfmpeg(encodeArgs.toTypedArray(), temp, mediaDuration(input), onProgress)
+            verifyEditorCompatibleMp4(temp, expectsAudio)
+        }
         check(temp.renameTo(target)) { "Could not finalize compatible MP4." }
         if (input != target) input.delete()
         return target
-    } finally { temp.delete() }
+    } finally {
+        temp.delete()
+    }
 }
 
 internal suspend fun mergeBlackTextOverVideo(
