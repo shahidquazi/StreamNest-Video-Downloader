@@ -200,6 +200,7 @@ internal data class EditSettings(
     val interpolateFrames: Boolean = false,
     val videoFadeInSeconds: Double = 0.0,
     val videoFadeOutSeconds: Double = 0.0,
+    val endBrightnessKeyframe: Double? = null,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -213,7 +214,17 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     }
     if (settings.flipHorizontal) filters += "hflip"
     if (settings.flipVertical) filters += "vflip"
-    if (settings.brightness != 0.0 || settings.contrast != 1.0 || settings.saturation != 1.0) {
+    // Two-point brightness keyframes are evaluated on every decoded frame.
+    // The interpolation runs over the source trim span, before speed adjustment.
+    val brightnessAnimationDuration = settings.endSeconds?.minus(settings.startSeconds)
+        ?: mediaDuration(input)?.minus(settings.startSeconds)
+    if (settings.endBrightnessKeyframe != null && brightnessAnimationDuration != null && brightnessAnimationDuration > 0.001) {
+        val from = settings.brightness.coerceIn(-0.3, 0.3)
+        val to = settings.endBrightnessKeyframe.coerceIn(-0.3, 0.3)
+        val delta = to - from
+        val duration = String.format(Locale.US, "%.6f", brightnessAnimationDuration)
+        filters += "eq=brightness='${from}+${delta}*min(t\\,${duration})/${duration}':contrast=${settings.contrast}:saturation=${settings.saturation}:eval=frame"
+    } else if (settings.brightness != 0.0 || settings.contrast != 1.0 || settings.saturation != 1.0) {
         filters += "eq=brightness=${settings.brightness}:contrast=${settings.contrast}:saturation=${settings.saturation}"
     }
     if (settings.temperature != 0.0 || settings.tint != 0.0) {
