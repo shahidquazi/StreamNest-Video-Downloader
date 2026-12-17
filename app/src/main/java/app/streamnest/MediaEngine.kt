@@ -345,7 +345,10 @@ private fun videoDimensions(file: File): Pair<Int, Int> = readMediaMetadata(file
     val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
     val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
     require(width > 0 && height > 0) { "Could not read the selected video's frame size." }
-    width to height
+    // FFmpeg auto-rotates camera videos using the file's display rotation metadata.
+    // delogo runs on those displayed pixels, not the encoded raw orientation.
+    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+    if (rotation % 180 != 0) height to width else width to height
 }
 
 private suspend fun runFfmpeg(
