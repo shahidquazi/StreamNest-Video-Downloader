@@ -643,7 +643,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         stabilize, interpolateFrames, videoFadeIn.toDouble(), videoFadeOut.toDouble(),
         if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null,
         timeline.clips.firstOrNull { it.id == "color-effects" }?.keyframes.orEmpty(),
-        musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0
+        musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0,
+        timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty()
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -669,6 +670,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         musicFile = value.musicPath?.let(::File)
         musicVolume = value.musicVolume.toFloat()
         musicStart = value.musicStartSeconds.toString()
+        timeline.clips.firstOrNull { it.id == "source-audio" }?.let { clip ->
+            timeline = timeline.update(clip.copy(keyframes = value.volumeFrames))
+        }
         timeline.clips.firstOrNull { it.id == "color-effects" }?.let { clip ->
             timeline = timeline.update(clip.copy(keyframes = value.brightnessFrames))
         }
@@ -741,7 +745,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { if (source != null) LocalThumb(source!!, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp))) else Box(Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp)).background(Panel2), contentAlignment = Alignment.Center) { Icon(Icons.Filled.VideoFile, null, tint = accent) }; Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Text(source?.name ?: "Choose a video from Gallery", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold); Text("Source remains untouched; export creates a new MP4.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }; OutlinedButton(onClick = { picker.launch("video/*") }) { Text("Choose", fontSize = 10.sp) } } } }
             if (source != null) item {
-                MultiTrackTimeline(timeline, brightness) { timeline = it }
+                MultiTrackTimeline(timeline, brightness, audioVolume) { timeline = it }
             }
             if (previewResult?.exists() == true) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
