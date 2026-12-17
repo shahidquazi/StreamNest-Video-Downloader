@@ -9,6 +9,28 @@ import kotlin.math.max
  * without an emulator or producing an APK.
  */
 internal object EditorValidation {
+    data class ContentViewport(
+        val left: Float,
+        val top: Float,
+        val width: Float,
+        val height: Float,
+    )
+
+    /** Fit-center viewport matching the video player's visible frame, excluding letterboxing. */
+    fun videoViewport(boxWidth: Float, boxHeight: Float, videoWidth: Int, videoHeight: Int): ContentViewport {
+        if (boxWidth <= 0f || boxHeight <= 0f || videoWidth <= 0 || videoHeight <= 0)
+            return ContentViewport(0f, 0f, max(0f, boxWidth), max(0f, boxHeight))
+        val scale = minOf(boxWidth / videoWidth, boxHeight / videoHeight)
+        val displayedWidth = videoWidth * scale
+        val displayedHeight = videoHeight * scale
+        return ContentViewport(
+            (boxWidth - displayedWidth) / 2f,
+            (boxHeight - displayedHeight) / 2f,
+            displayedWidth,
+            displayedHeight
+        )
+    }
+
     fun validateTrim(start: Double, end: Double?, sourceDuration: Double? = null) {
         require(start.isFinite() && start >= 0.0) { "Trim start must be zero or more." }
         require(end == null || (end.isFinite() && end > start)) {
