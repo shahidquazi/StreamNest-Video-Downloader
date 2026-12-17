@@ -547,6 +547,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var denoise by remember { mutableStateOf(false) }
     var vignette by remember { mutableStateOf(false) }
     var filterPreset by remember { mutableStateOf("Original") }
+    var exportFps by remember { mutableIntStateOf(30) }
+    var audioVolume by remember { mutableFloatStateOf(1f) }
+    var fadeIn by remember { mutableFloatStateOf(0f) }
     var previewResult by remember { mutableStateOf<File?>(null) }
     var showEditedPreview by remember { mutableStateOf(false) }
     var authorized by remember { mutableStateOf(false) }
@@ -575,7 +578,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight),
         regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(),
         compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition,
-        overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette
+        overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette,
+        exportFps, audioVolume.toDouble(), fadeIn.toDouble()
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -592,6 +596,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         overlaySize = value.overlaySize.toFloat(); overlayPosition = value.overlayPosition
         overlayStart = value.overlayStart.toString(); overlayEnd = value.overlayEnd?.toString().orEmpty()
         denoise = value.denoise; vignette = value.vignette
+        exportFps = value.outputFps; audioVolume = value.audioVolume.toFloat(); fadeIn = value.fadeInSeconds.toFloat()
     }
     val currentEdit = captureEdit()
     LaunchedEffect(currentEdit) {
@@ -692,6 +697,19 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 Row(verticalAlignment = Alignment.CenterVertically) {  listOf("Original", "9:16", "16:9", "1:1", "4:5").forEach { ratio -> FilterChip(cropAspect == ratio, { cropAspect = ratio }, label = { Text(ratio, fontSize = 9.sp) }) } }
             } }
             item { SliderSetting("Playback speed", speed, 0.5f..2f, { speed = it }, accent, "%.2fx".format(speed)); SliderSetting("Compression (higher = smaller)", compression, 18f..35f, { compression = it }, accent, compression.toInt().toString()) }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Export settings", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(24, 30, 60).forEach { fps ->
+                            FilterChip(exportFps == fps, { exportFps = fps }, label = { Text("${fps} FPS", fontSize = 10.sp) })
+                        }
+                    }
+                    SliderSetting("Audio volume", audioVolume, 0f..2f, { audioVolume = it }, accent, "${(audioVolume*100).toInt()}%")
+                    SliderSetting("Audio fade-in", fadeIn, 0f..5f, { fadeIn = it }, accent, "%.1fs".format(fadeIn))
+                    Text("MP4 · H.264 AVC · AAC-LC · YUV420P · fast start for editor compatibility", fontSize = 10.sp, color = Quiet)
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                     Text("Color looks", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -795,7 +813,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                         regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(),
                                         regionHeight.toDouble(), 480, speed.toDouble(), 28, overlayText,
                                         overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0,
-                                        overlayEnd.toDoubleOrNull(), denoise, vignette)
+                                        overlayEnd.toDoubleOrNull(), denoise, vignette, exportFps, audioVolume.toDouble(), fadeIn.toDouble())
                                     withContext(Dispatchers.IO) { editVideo(input, out, opts) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } } }
                                     previewResult?.delete()
                                     previewResult = out
