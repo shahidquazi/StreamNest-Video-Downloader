@@ -526,6 +526,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var source by remember { mutableStateOf<File?>(initialSource) }
     var start by remember { mutableStateOf("0") }
     var end by remember { mutableStateOf("") }
+    var splitSecond by remember { mutableStateOf("") }
     var rotate by remember { mutableIntStateOf(0) }
     var hflip by remember { mutableStateOf(false) }
     var vflip by remember { mutableStateOf(false) }
@@ -717,6 +718,57 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 }
             }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(start, { start = it }, Modifier.weight(1f).height(60.dp), label = { Text("Start (sec)", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true); OutlinedTextField(end, { end = it }, Modifier.weight(1f).height(60.dp), label = { Text("End (sec)", fontSize = 11.sp) }, placeholder = { Text("Full video", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        splitSecond, { splitSecond = it }, modifier = Modifier.weight(1f),
+                        label = { Text("Split at (seconds)", fontSize = 10.sp) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true
+                    )
+                    OutlinedButton(
+                        enabled = source != null && !busy,
+                        onClick = {
+                            val input = source
+                            val second = splitSecond.toDoubleOrNull()
+                            if (input == null || second == null || second <= 0.0) {
+                                error = "Enter a valid split time greater than zero."
+                            } else if (watermark && patchRegion && !authorized) {
+                                error = "Confirm you may edit the selected video."
+                            } else {
+                                busy = true; error = ""; message = "Preparing two split clips…"; progress = 0f
+                                scope.launch {
+                                    val first = File(output, "${nextMediaStem(output)}-part1.mp4")
+                                    val secondFile = File(output, "${nextMediaStem(output)}-part2.mp4")
+                                    try {
+                                        val duration = withContext(Dispatchers.IO) {
+                                            readMediaMetadata(input) {
+                                                it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()?.div(1000.0)
+                                            }
+                                        } ?: error("Unable to read source duration.")
+                                        require(second < duration - 0.2) { "Split must be before the video's end." }
+                                        val base = captureEdit()
+                                        withContext(Dispatchers.IO) {
+                                            editVideo(input, first, base.copy(startSeconds = 0.0, endSeconds = second)) { pct ->
+                                                scope.launch(Dispatchers.Main) { progress = pct / 200f }
+                                            }
+                                            editVideo(input, secondFile, base.copy(startSeconds = second, endSeconds = duration)) { pct ->
+                                                scope.launch(Dispatchers.Main) { progress = 0.5f + pct / 200f }
+                                            }
+                                            val shared = context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)
+                                            publishMedia(context, first, shared)
+                                            publishMedia(context, secondFile, shared)
+                                        }
+                                        progress = 1f; message = "Two clips saved"; onComplete()
+                                    } catch (e: Exception) {
+                                        first.delete(); secondFile.delete()
+                                        error = friendlyError(e.localizedMessage.orEmpty()); message = "Split failed"
+                                    } finally { busy = false }
+                                }
+                            }
+                        }
+                    ) { Icon(Icons.Filled.ContentCut, null); Spacer(Modifier.width(5.dp)); Text("Split into 2") }
+                }
+            }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                 Text("Transform", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 5.dp)) { listOf(0, 90, 180, 270).forEach { degrees -> FilterChip(rotate == degrees, { rotate = degrees }, label = { Text(if (degrees == 0) "Original" else "${degrees}°", fontSize = 10.sp) }) } }
