@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: Build and verify debug APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout source
@@ -39,10 +39,12 @@ jobs:
           # GitHub's ubuntu-latest Android runner already includes Android command-line tools.
           # Avoid setup-android@v3: its legacy "sdkmanager tools" request now fails.
           echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
-          command -v sdkmanager
-          sdkmanager --version
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          SDK_MANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -path '*/bin/sdkmanager' -type f | head -n 1)"
+          test -n "$SDK_MANAGER" || { echo '::error::sdkmanager not found on runner'; exit 1; }
+          echo "SDK_MANAGER=$SDK_MANAGER" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --version
+          yes | "$SDK_MANAGER" --licenses >/dev/null || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
