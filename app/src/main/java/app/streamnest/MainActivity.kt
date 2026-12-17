@@ -27,6 +27,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
@@ -536,6 +542,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var regionY by remember { mutableFloatStateOf(0.35f) }
     var regionWidth by remember { mutableFloatStateOf(0.25f) }
     var regionHeight by remember { mutableFloatStateOf(0.14f) }
+    var overlayWidth by remember { mutableFloatStateOf(1f) }
+    var overlayHeight by remember { mutableFloatStateOf(1f) }
+    var resizingRegion by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf("") }
@@ -547,7 +556,44 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Back", tint = accent) }; Column { Text("Video studio", fontWeight = FontWeight.Bold, fontSize = 16.sp); Text("Local video tools", color = Quiet, fontSize = 10.sp) } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { if (source != null) LocalThumb(source!!, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp))) else Box(Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp)).background(Panel2), contentAlignment = Alignment.Center) { Icon(Icons.Filled.VideoFile, null, tint = accent) }; Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Text(source?.name ?: "Choose a video from Gallery", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold); Text("Source remains untouched; export creates a new MP4.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }; OutlinedButton(onClick = { picker.launch("video/*") }) { Text("Choose", fontSize = 10.sp) } } } }
-            if (source != null) item { LocalVideoPreview(source!!) }
+            if (source != null) item {
+                if (watermark) Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
+                    LocalVideoPreview(source!!)
+                    Canvas(
+                        modifier = Modifier.fillMaxSize()
+                            .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
+                            .pointerInput(patchRegion, regionX, regionY, regionWidth, regionHeight, overlayWidth, overlayHeight) {
+                                detectDragGestures(
+                                    onDragStart = { start ->
+                                        val right = (regionX * (1f - regionWidth) + regionWidth) * overlayWidth
+                                        val bottom = (regionY * (1f - regionHeight) + regionHeight) * overlayHeight
+                                        resizingRegion = kotlin.math.abs(start.x - right) < 56f && kotlin.math.abs(start.y - bottom) < 56f
+                                    },
+                                    onDrag = { change, delta ->
+                                        change.consume()
+                                        if (resizingRegion) {
+                                            regionWidth = (regionWidth + delta.x / overlayWidth).coerceIn(0.05f, 0.45f)
+                                            regionHeight = (regionHeight + delta.y / overlayHeight).coerceIn(0.05f, 0.45f)
+                                        } else {
+                                            regionX = (regionX + delta.x / overlayWidth / (1f - regionWidth)).coerceIn(0f, 1f)
+                                            regionY = (regionY + delta.y / overlayHeight / (1f - regionHeight)).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                )
+                            }
+                    ) {
+                        if (patchRegion) {
+                            val x = regionX * (1f - regionWidth) * size.width
+                            val y = regionY * (1f - regionHeight) * size.height
+                            val w = regionWidth * size.width
+                            val h = regionHeight * size.height
+                            drawRect(Color(0x99000000), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(w, h))
+                            drawRect(Color(0xFFFFD42A), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(w, h), style = Stroke(width = 4.dp.toPx()))
+                            drawCircle(Color(0xFFFFD42A), radius = 11.dp.toPx(), center = Offset(x + w, y + h))
+                        }
+                    }
+                } else LocalVideoPreview(source!!)
+            }
             item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(start, { start = it }, Modifier.weight(1f).height(60.dp), label = { Text("Start (sec)", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true); OutlinedTextField(end, { end = it }, Modifier.weight(1f).height(60.dp), label = { Text("End (sec)", fontSize = 11.sp) }, placeholder = { Text("Full video", fontSize = 11.sp) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true) } }
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                 Text("Transform", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -560,7 +606,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             item { SliderSetting("Brightness", brightness, -0.3f..0.3f, { brightness = it }, accent, "%.2f".format(brightness)); SliderSetting("Contrast", contrast, 0.6f..1.5f, { contrast = it }, accent, "%.2f".format(contrast)); SliderSetting("Saturation", saturation, 0f..1.8f, { saturation = it }, accent, "%.2f".format(saturation)); SliderSetting("Sharpen", sharpen, 0f..1f, { sharpen = it }, accent, "%.2f".format(sharpen)) }
             if (watermark) item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Panel).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Patch selected rectangle", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 12.sp); Checkbox(patchRegion, { patchRegion = it }, colors = CheckboxDefaults.colors(checkedColor = accent)) }
-                Text("FFmpeg fills the chosen area from nearby pixels. This is not AI object removal; export is a new copy. Use only for your own or authorized footage.", color = Quiet, fontSize = 10.sp)
+                Text("Drag the yellow rectangle on the preview to move it. Drag its bottom-right handle to resize. The patch blends surrounding pixels; it is not AI removal.", color = Quiet, fontSize = 10.sp)
                 SliderSetting("Position X", regionX, 0f..1f, { regionX = it }, accent, "${(regionX * 100).toInt()}%")
                 SliderSetting("Position Y", regionY, 0f..1f, { regionY = it }, accent, "${(regionY * 100).toInt()}%")
                 SliderSetting("Width", regionWidth, 0.05f..0.45f, { regionWidth = it }, accent, "${(regionWidth * 100).toInt()}%")
