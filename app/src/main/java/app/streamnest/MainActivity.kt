@@ -544,6 +544,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var overlayPosition by remember { mutableStateOf("Bottom") }
     var overlayStart by remember { mutableStateOf("0") }
     var overlayEnd by remember { mutableStateOf("") }
+    var denoise by remember { mutableStateOf(false) }
+    var vignette by remember { mutableStateOf(false) }
+    var filterPreset by remember { mutableStateOf("Original") }
     var authorized by remember { mutableStateOf(false) }
     var regionX by remember { mutableFloatStateOf(0.35f) }
     var regionY by remember { mutableFloatStateOf(0.35f) }
@@ -610,6 +613,29 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 Row(verticalAlignment = Alignment.CenterVertically) {  listOf("Original", "9:16", "16:9", "1:1", "4:5").forEach { ratio -> FilterChip(cropAspect == ratio, { cropAspect = ratio }, label = { Text(ratio, fontSize = 9.sp) }) } }
             } }
             item { SliderSetting("Playback speed", speed, 0.5f..2f, { speed = it }, accent, "%.2fx".format(speed)); SliderSetting("Compression (higher = smaller)", compression, 18f..35f, { compression = it }, accent, compression.toInt().toString()) }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Color looks", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Original", "Cinematic", "Warm", "Vintage").forEach { choice ->
+                            FilterChip(filterPreset == choice, {
+                                filterPreset = choice
+                                when (choice) {
+                                    "Cinematic" -> { brightness = -0.03f; contrast = 1.17f; saturation = 0.82f; sharpen = 0.25f }
+                                    "Warm" -> { brightness = 0.04f; contrast = 1.06f; saturation = 1.20f; sharpen = 0.12f }
+                                    "Vintage" -> { brightness = 0.04f; contrast = 0.94f; saturation = 0.65f; sharpen = 0f }
+                                    else -> { brightness = 0f; contrast = 1f; saturation = 1f; sharpen = 0f }
+                                }
+                            }, label = { Text(choice, fontSize = 9.sp) })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(denoise, { denoise = it }); Text("Noise reduction", fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        Checkbox(vignette, { vignette = it }); Text("Vignette", fontSize = 11.sp)
+                    }
+                }
+            }
             item { SliderSetting("Brightness", brightness, -0.3f..0.3f, { brightness = it }, accent, "%.2f".format(brightness)); SliderSetting("Contrast", contrast, 0.6f..1.5f, { contrast = it }, accent, "%.2f".format(contrast)); SliderSetting("Saturation", saturation, 0f..1.8f, { saturation = it }, accent, "%.2f".format(saturation)); SliderSetting("Sharpen", sharpen, 0f..1f, { sharpen = it }, accent, "%.2f".format(sharpen)) }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
@@ -682,7 +708,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 val out = File(output, "${nextMediaStem(output)}.mp4")
                 busy = true; error = ""; progress = 0f; message = "Preparing export…"
                 scope.launch { try {
-                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull())
+                    val settings = EditSettings(startValue, endValue, rotate, hflip, vflip, mute, brightness.toDouble(), contrast.toDouble(), saturation.toDouble(), sharpen.toDouble(), cropAspect, watermark && patchRegion, regionX.toDouble() * (1.0 - regionWidth), regionY.toDouble() * (1.0 - regionHeight), regionWidth.toDouble(), regionHeight.toDouble(), resolution, speed.toDouble(), compression.toInt(), overlayText, overlayColor, overlaySize.toInt(), overlayPosition, overlayStart.toDoubleOrNull() ?: 0.0, overlayEnd.toDoubleOrNull(), denoise, vignette)
                     withContext(Dispatchers.IO) { editVideo(input, out, settings) { value -> scope.launch(Dispatchers.Main) { progress = value / 100f; message = "Rendering · ${value.toInt()}%" } } }
                     withContext(Dispatchers.IO) { publishMedia(context, out, context.getSharedPreferences("streamnest", Context.MODE_PRIVATE)) }; progress = 1f; message = "Export complete · ${out.length().toHumanSize()}"; onComplete()
                 } catch (e: Exception) { out.delete(); error = e.localizedMessage ?: "Export failed"; message = "Export failed" } finally { busy = false } }
