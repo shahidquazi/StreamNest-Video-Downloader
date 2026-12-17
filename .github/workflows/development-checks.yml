@@ -53,6 +53,10 @@ jobs:
           fi
           ffmpeg -version | head -n 1
 
+      - name: Local HTTP 429/401/403 smoke checks
+        shell: bash
+        run: python3 ci/http-status-smoke.py
+
       - name: FFmpeg smoke checks
         shell: bash
         run: bash -x ci/media-smoke.sh
