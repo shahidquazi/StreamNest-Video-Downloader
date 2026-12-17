@@ -41,7 +41,28 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
             chmod +x gradlew
+            mkdir -p ui-captures
+            adb shell wm size 360x800
+            adb shell wm density 160
+            adb shell am start -n app.streamnest/.MainActivity
+            sleep 4
+            adb exec-out screencap -p > ui-captures/home-360dp.png
+            adb shell wm size 412x915
+            adb shell wm density 160
+            adb shell am force-stop app.streamnest
+            adb shell am start -n app.streamnest/.MainActivity
+            sleep 4
+            adb exec-out screencap -p > ui-captures/home-412dp.png
             ./gradlew --no-daemon :app:connectedDebugAndroidTest --stacktrace
+      - name: Upload emulator layout captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: streamnest-ui-360dp-412dp
+          path: ui-captures/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload device test report
         if: always()
         uses: actions/upload-artifact@v4
