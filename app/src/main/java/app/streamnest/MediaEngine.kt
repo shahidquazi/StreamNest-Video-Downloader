@@ -285,6 +285,7 @@ internal data class EditSettings(
     val musicPath: String? = null,
     val musicVolume: Double = 0.55,
     val musicStartSeconds: Double = 0.0,
+    val volumeFrames: List<TimelineKeyframe> = emptyList(),
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -422,8 +423,16 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
     val sourceAudioFilters = mutableListOf<String>()
     if (settings.speed != 1.0) sourceAudioFilters += "atempo=${settings.speed}"
-    if (settings.audioVolume != 1.0)
+    if (hasOriginalAudio && settings.volumeFrames.isNotEmpty() &&
+        sourceDuration != null && sourceDuration > 0.001) {
+        val expr = BrightnessTimeline.ffmpegExpression(
+            settings.volumeFrames, settings.startSeconds,
+            settings.startSeconds + sourceDuration, settings.audioVolume,
+            minimum = 0.0, maximum = 2.0, timeScale = 1.0 / settings.speed)
+        sourceAudioFilters += "volume='$expr':eval=frame"
+    } else if (settings.audioVolume != 1.0) {
         sourceAudioFilters += "volume=${settings.audioVolume.coerceIn(0.0, 2.0)}"
+    }
     if (settings.fadeInSeconds > 0.0)
         sourceAudioFilters += "afade=t=in:st=0:d=${settings.fadeInSeconds.coerceIn(0.0, 5.0)}"
 
