@@ -266,7 +266,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     val args = mutableListOf("-hide_banner", "-y")
     if (settings.startSeconds > 0.0) args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
     args += listOf("-i", input.absolutePath)
-    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", (end - settings.startSeconds) / settings.speed)) }
+    settings.endSeconds?.let { end -> args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds)) }
     args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
     if (settings.mute) args += listOf("-an") else args += listOf("-map", "0:a:0?", "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2", "-b:a", "160k")
     if (!settings.mute) {
