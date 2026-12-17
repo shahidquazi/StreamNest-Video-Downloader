@@ -24,7 +24,7 @@ internal suspend fun extractAudioTrack(input: File, destination: File, format: S
         throw IllegalStateException("Audio extraction failed: " + session.output.orEmpty().takeLast(180))
     }
     val hasAudio = runCatching {
-        MediaMetadataRetriever().use { it.setDataSource(destination.absolutePath); it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes" }
+        readMediaMetadata(destination) { it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes" }
     }.getOrDefault(false)
     if (!hasAudio || destination.length() < 1024L) {
         destination.delete()
