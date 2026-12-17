@@ -905,7 +905,15 @@ private fun MediaFileCard(file: File, prefs: android.content.SharedPreferences, 
             }
         }
     }
-    if (playing) Dialog(onDismissRequest = { playing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) { Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis); LocalVideoPreview(file); TextButton(onClick = { playing = false }) { Text("Close player") } } }
+    if (playing) Dialog(onDismissRequest = { playing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            LocalVideoPreview(file, fullscreen = true, autoPlay = true)
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xB8000000)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(file.name, Modifier.weight(1f), color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { playing = false }) { Icon(Icons.Filled.Close, "Close player", tint = Color.White) }
+            }
+        }
+    }
     if (deleteConfirm) AlertDialog(onDismissRequest = { deleteConfirm = false }, title = { Text("Delete media file?") }, text = { Text("This permanently deletes ${file.name}. Removing the download record alone leaves the file in My Videos.") }, confirmButton = { TextButton(onClick = { file.delete(); deleteConfirm = false; onDeleted() }) { Text("Delete", color = Color(0xFFB5234A)) } }, dismissButton = { TextButton(onClick = { deleteConfirm = false }) { Text("Cancel") } }, containerColor = Panel, titleContentColor = Ink, textContentColor = Quiet)
 }
 
@@ -1009,10 +1017,22 @@ private fun publishMedia(context: Context, file: File, prefs: android.content.Sh
 }
 
 @Composable
-private fun LocalVideoPreview(file: File) {
-    key(file.absolutePath) {
+private fun LocalVideoPreview(file: File, fullscreen: Boolean = false, autoPlay: Boolean = false) {
+    key(file.absolutePath, fullscreen) {
         var player by remember { mutableStateOf<VideoView?>(null) }
-        AndroidView(factory = { ctx -> VideoView(ctx).apply { val controls = MediaController(ctx); controls.setAnchorView(this); setMediaController(controls); setVideoURI(Uri.fromFile(file)); setOnPreparedListener { seekTo(1) }; player = this } }, modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black))
+        AndroidView(
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    val controls = MediaController(ctx)
+                    controls.setAnchorView(this)
+                    setMediaController(controls)
+                    setVideoURI(Uri.fromFile(file))
+                    setOnPreparedListener { if (autoPlay) start() else seekTo(1) }
+                    player = this
+                }
+            },
+            modifier = (if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))).background(Color.Black)
+        )
         DisposableEffect(Unit) { onDispose { player?.stopPlayback() } }
     }
 }
