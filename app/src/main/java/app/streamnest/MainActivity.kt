@@ -552,6 +552,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var speed by remember { mutableFloatStateOf(if (shortcut == 7) 1.25f else 1f) }
     var compression by remember { mutableFloatStateOf(if (shortcut == 6) 30f else 24f) }
     var audioFormat by remember { mutableStateOf("mp3") }
+    var musicFile by remember { mutableStateOf<File?>(null) }
+    var musicVolume by remember { mutableFloatStateOf(0.55f) }
+    var musicStart by remember { mutableStateOf("0") }
     var overlayText by remember { mutableStateOf("") }
     var overlayColor by remember { mutableStateOf("white") }
     var overlayFont by remember { mutableStateOf("Sans") }
@@ -591,9 +594,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     // Do not delete a user's original video from the Downloads library.
     val latestPreview by rememberUpdatedState(previewResult)
     val latestSource by rememberUpdatedState(source)
+    val latestMusic by rememberUpdatedState(musicFile)
     DisposableEffect(Unit) {
         onDispose {
-            listOfNotNull(latestPreview, latestSource).forEach { file ->
+            listOfNotNull(latestPreview, latestSource, latestMusic).forEach { file ->
                 runCatching {
                     val cacheRoot = context.cacheDir.canonicalFile
                     val candidate = file.canonicalFile
@@ -638,7 +642,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         temperature.toDouble(), tint.toDouble(), gamma.toDouble(), effect, overlayFont,
         stabilize, interpolateFrames, videoFadeIn.toDouble(), videoFadeOut.toDouble(),
         if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null,
-        timeline.clips.firstOrNull { it.id == "color-effects" }?.keyframes.orEmpty()
+        timeline.clips.firstOrNull { it.id == "color-effects" }?.keyframes.orEmpty(),
+        musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -661,6 +666,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         videoFadeIn = value.videoFadeInSeconds.toFloat(); videoFadeOut = value.videoFadeOutSeconds.toFloat()
         brightnessKeyframesEnabled = value.endBrightnessKeyframe != null
         brightnessKeyframeEnd = value.endBrightnessKeyframe?.toFloat() ?: 0f
+        musicFile = value.musicPath?.let(::File)
+        musicVolume = value.musicVolume.toFloat()
+        musicStart = value.musicStartSeconds.toString()
         timeline.clips.firstOrNull { it.id == "color-effects" }?.let { clip ->
             timeline = timeline.update(clip.copy(keyframes = value.brightnessFrames))
         }
@@ -683,6 +691,15 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         }?.takeIf { it.isFinite() && it > 0.1 } ?: 60.0
         timeline = TimelineSequence.default(duration)
     }
+    LaunchedEffect(musicFile?.absolutePath, musicStart, timeline.durationSeconds) {
+        timeline = timeline.remove("background-music")
+        musicFile?.let { file ->
+            val startAt = (musicStart.toDoubleOrNull() ?: 0.0)
+                .coerceIn(0.0, (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
+            timeline = timeline.add(TimelineClip("background-music", TrackType.AUDIO,
+                file.absolutePath, startAt, timeline.durationSeconds - startAt))
+        }
+    }
     LaunchedEffect(overlayText, overlayStart, overlayEnd, timeline.durationSeconds) {
         timeline = if (overlayText.isBlank()) timeline.remove("text-overlay") else {
             val startAt = (overlayStart.toDoubleOrNull() ?: 0.0).coerceIn(0.0, (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
@@ -692,6 +709,30 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         }
     }
 
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri).orEmpty()
+                val extension = when (mime) {
+                    "audio/mpeg" -> "mp3"
+                    "audio/mp4", "audio/x-m4a" -> "m4a"
+                    "audio/wav", "audio/x-wav" -> "wav"
+                    "audio/aac" -> "aac"
+                    "audio/ogg" -> "ogg"
+                    else -> "audio"
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    copyPickedVideo(context, uri, File(context.cacheDir,
+                        "music-${System.nanoTime()}.$extension"))
+                }
+                musicFile?.takeIf { it.absolutePath.startsWith(context.cacheDir.absolutePath) }?.delete()
+                musicFile = saved
+                error = ""
+            } catch (e: Exception) {
+                error = friendlyError(e.localizedMessage.orEmpty())
+            }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) scope.launch { try { source = copyPickedVideo(context, uri, File(context.cacheDir, "edit-source-${System.nanoTime()}.mp4")); error = "" } catch (e: Exception) { error = e.localizedMessage.orEmpty() } } }
 
     LaunchedEffect(initialUrl) { if (initialUrl.isNotBlank() && source == null) { busy = true; message = "Preparing linked video…"; try { source = fetchVideo(initialUrl, File(context.cacheDir, "linked-${System.nanoTime()}"), "source", if (context.getSharedPreferences("streamnest", Context.MODE_PRIVATE).getBoolean("fast-download", false)) 4 else 2) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }; message = "Video ready" } catch (e: Exception) { error = friendlyError(e.localizedMessage.orEmpty()); message = "Could not prepare video" } finally { busy = false } } }
@@ -987,6 +1028,35 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 SliderSetting("Height", regionHeight, 0.05f..0.45f, { regionHeight = it }, accent, "${(regionHeight * 100).toInt()}%")
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(authorized, { authorized = it }, colors = CheckboxDefaults.colors(checkedColor = accent)); Text("I own or have permission to edit this video", fontSize = 10.sp) }
             } }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Panel).padding(12.dp)) {
+                    Text("Background music track", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Mixes with the source audio on export. Music loops to match the video.",
+                        color = Quiet, fontSize = 10.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(musicFile?.name ?: "No music selected",
+                            Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+                        OutlinedButton(onClick = { musicPicker.launch("audio/*") }, enabled = !busy) {
+                            Text(if (musicFile == null) "Add" else "Change", fontSize = 10.sp)
+                        }
+                        if (musicFile != null) IconButton(onClick = { musicFile = null }, enabled = !busy) {
+                            Icon(Icons.Filled.Close, "Remove music")
+                        }
+                    }
+                    if (musicFile != null) {
+                        SliderSetting("Music volume", musicVolume, 0f..1.5f,
+                            { musicVolume = it }, accent, "${(musicVolume * 100).toInt()}%")
+                        OutlinedTextField(musicStart, { musicStart = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Music starts at (seconds)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true)
+                        Text("The live player currently previews video effects; mixed audio is checked through rendered preview.",
+                            color = Quiet, fontSize = 10.sp)
+                    }
+                }
+            }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
                     Text("Extract audio", fontWeight = FontWeight.Bold, fontSize = 12.sp)
