@@ -195,6 +195,7 @@ internal data class EditSettings(
     val tint: Double = 0.0,
     val gamma: Double = 1.0,
     val effect: String = "None",
+    val overlayFont: String = "Sans",
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -268,8 +269,16 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
             else -> "white"
         }
         val timeConstraint = settings.overlayEnd?.let { "*lt(t,${it.coerceAtLeast(settings.overlayStart + 0.1)})" } ?: ""
+        val candidates = when (settings.overlayFont) {
+            "Bold" -> listOf("/system/fonts/Roboto-Bold.ttf", "/system/fonts/Roboto-Regular.ttf")
+            "Serif" -> listOf("/system/fonts/NotoSerif-Regular.ttf", "/system/fonts/Roboto-Regular.ttf")
+            "Mono" -> listOf("/system/fonts/DroidSansMono.ttf", "/system/fonts/Roboto-Regular.ttf")
+            else -> listOf("/system/fonts/Roboto-Regular.ttf")
+        }
+        val installedFont = candidates.firstOrNull { File(it).exists() }
+        val fontOption = installedFont?.let { ":fontfile='${it}'" }.orEmpty()
         val escapedPath = overlayTextFile.absolutePath.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-        filters += "drawtext=textfile='${escapedPath}':expansion=none:fontcolor=${color}:fontsize=${settings.overlaySize.coerceIn(16, 96)}:borderw=2:bordercolor=black:x=${textX}:y=${textY}:enable='gte(t,${settings.overlayStart.coerceAtLeast(0.0)})${timeConstraint}'"
+        filters += "drawtext=textfile='${escapedPath}'${fontOption}:expansion=none:fontcolor=${color}:fontsize=${settings.overlaySize.coerceIn(16, 96)}:borderw=2:bordercolor=black:x=${textX}:y=${textY}:enable='gte(t,${settings.overlayStart.coerceAtLeast(0.0)})${timeConstraint}'"
     }
     if (settings.outputHeight > 0) filters += "scale=-2:${settings.outputHeight}"
     if (settings.speed != 1.0) filters += "setpts=PTS/${settings.speed}"
