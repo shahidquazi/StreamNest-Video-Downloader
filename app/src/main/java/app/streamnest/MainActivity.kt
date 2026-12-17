@@ -275,9 +275,9 @@ private fun StreamNestApp(
                                 },
                                 onTools = { editorReturn = 0; toolMode = "merge"; tab = 2 }, onStudio = { toolMode = "hub"; tab = 2 }, onToolEditor = { openEditor(); toolMode = "editor:$it" }, onQuickEdit = { file -> openEditor(file, if (file == null && title.isNotBlank()) url.trim() else "") }, onEditFile = { openEditor(it) }, onFiles = { tab = 3 }, prefs, output, context, accent,
                             )
-                            1 -> DownloadsScreen(files, busy, progress, status, detail, prefs, context, ::refreshFiles)
+                            1 -> DownloadsScreen(files, busy, progress, status, detail, prefs, context, ::refreshFiles, { file -> openEditor(file) })
                             2 -> ToolsScreen(context, output, prefs, accent, ::refreshFiles, { status = it }, toolMode, { toolMode = it; if (it != "hub") { editorReturn = 2; editorSource = null; editorUrl = "" } }, editorSource, editorUrl, { toolMode = "hub"; tab = editorReturn })
-                            3 -> FilesScreen(files, prefs, context, ::refreshFiles)
+                            3 -> FilesScreen(files, prefs, context, ::refreshFiles, { file -> openEditor(file) })
                             else -> SettingsScreen(output, prefs, context, accentIndex, onAccent, onClearFiles = { clearDialog = true }, onCacheCleared = { status = it })
                         }
                     }
@@ -385,19 +385,19 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun DownloadsScreen(files: List<File>, busy: Boolean, progress: Float, status: String, detail: String, prefs: android.content.SharedPreferences, context: Context, refresh: () -> Unit) {
+private fun DownloadsScreen(files: List<File>, busy: Boolean, progress: Float, status: String, detail: String, prefs: android.content.SharedPreferences, context: Context, refresh: () -> Unit, onEdit: (File) -> Unit) {
     val hiddenRecords = prefs.getStringSet("hidden-download-records", emptySet()).orEmpty()
     val downloadFiles = files.filterNot { it.absolutePath in hiddenRecords }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
         ScreenTitle("Downloads", "Progress, saved media and quick sharing")
         if (busy) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(13.dp)) { LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth(), color = Cyan); Text("${(progress * 100).toInt()}% · $status $detail", color = Quiet, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
         if (downloadFiles.isEmpty()) EmptyCard("No downloads yet", "Finished downloads will show up here.")
-        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(downloadFiles, key = { it.absolutePath }) { file -> MediaFileCard(file, prefs, context, onDeleted = refresh, onHideRecord = { val next = prefs.getStringSet("hidden-download-records", emptySet()).orEmpty().toMutableSet().apply { add(file.absolutePath) }; prefs.edit().putStringSet("hidden-download-records", next).apply(); refresh() }) } }
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(downloadFiles, key = { it.absolutePath }) { file -> MediaFileCard(file, prefs, context, onDeleted = refresh, onHideRecord = { val next = prefs.getStringSet("hidden-download-records", emptySet()).orEmpty().toMutableSet().apply { add(file.absolutePath) }; prefs.edit().putStringSet("hidden-download-records", next).apply(); refresh() }, onEdit = { onEdit(file) }) } }
     }
 }
 
 @Composable
-private fun FilesScreen(files: List<File>, prefs: android.content.SharedPreferences, context: Context, refresh: () -> Unit) {
+private fun FilesScreen(files: List<File>, prefs: android.content.SharedPreferences, context: Context, refresh: () -> Unit, onEdit: (File) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp)) {
         ScreenTitle("My videos", "On-device library · sorted by date")
         if (files.isEmpty()) EmptyCard("Nothing saved yet", "Your downloaded and edited files will appear here.")
@@ -406,7 +406,7 @@ private fun FilesScreen(files: List<File>, prefs: android.content.SharedPreferen
             items(files, key = { it.absolutePath }) { file ->
                 val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.lastModified()))
                 if (day != date) { Text(date, Modifier.padding(top = 7.dp, start = 3.dp), color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold); day = date }
-                MediaFileCard(file, prefs, context, onDeleted = refresh, onHideRecord = { val next = prefs.getStringSet("hidden-download-records", emptySet()).orEmpty().toMutableSet().apply { add(file.absolutePath) }; prefs.edit().putStringSet("hidden-download-records", next).apply(); refresh() })
+                MediaFileCard(file, prefs, context, onDeleted = refresh, onHideRecord = { val next = prefs.getStringSet("hidden-download-records", emptySet()).orEmpty().toMutableSet().apply { add(file.absolutePath) }; prefs.edit().putStringSet("hidden-download-records", next).apply(); refresh() }, onEdit = { onEdit(file) })
             }
         }
     }
