@@ -33,6 +33,21 @@ class EditorValidationTest {
         assertEquals(30, EditorValidation.outputFrameRate(30, false))
     }
 
+    @Test fun letterboxedPortraitVideoUsesActualVisibleRegion() {
+        val v = EditorValidation.videoViewport(360f, 190f, 1080, 1920)
+        assertEquals(106.875f, v.width, 0.01f)
+        assertEquals(190f, v.height, 0.01f)
+        assertEquals(126.5625f, v.left, 0.01f)
+        assertEquals(0f, v.top, 0.01f)
+    }
+
+    @Test fun landscapeVideoUsesCenteredLetterboxing() {
+        val v = EditorValidation.videoViewport(360f, 190f, 1920, 1080)
+        assertEquals(337.78f, v.width, 0.1f)
+        assertEquals(190f, v.height, 0.01f)
+        assertEquals(11.11f, v.left, 0.1f)
+    }
+
     private fun fails(block: () -> Unit) {
         try {
             block()
