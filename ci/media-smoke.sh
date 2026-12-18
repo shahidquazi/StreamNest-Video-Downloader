@@ -46,3 +46,11 @@ ffmpeg -hide_banner -loglevel error -y -i "$tmp/input.mp4" -t 1 \
 test -s "$tmp/speed.mp4"
 ffmpeg -hide_banner -loglevel error -i "$tmp/speed.mp4" -f null -
 echo "PASS: brightness keyframe filter and speed-adjusted MP4 decode"
+
+# Independent video-overlay lane and mixed music track compatibility regression.
+ffmpeg -hide_banner -loglevel error -y   -i "$tmp/input.mp4" -stream_loop -1 -i "$tmp/input.mp4"   -stream_loop -1 -i "$tmp/input.mp4"   -filter_complex "[0:v:0]fps=30,format=yuv420p[video_base];[1:v:0]setpts=PTS-STARTPTS,format=rgba[pip_source];[pip_source][video_base]scale2ref=w=main_w*0.3:h=ow/mdar[pip_video][base_reference];[base_reference][pip_video]overlay=x=(W-w)*0.7:y=(H-h)*0.07:eof_action=pass:enable='between(t\\,0.0\\,1.0)'[v_final];[0:a:0]aresample=48000[original];[2:a:0]aresample=48000,volume=0.3,adelay=250:all=1[music];[original][music]amix=inputs=2:duration=longest:dropout_transition=0[mixed_audio]"   -map "[v_final]" -map "[mixed_audio]" -c:v libx264 -preset ultrafast -crf 25   -c:a aac -ar 48000 -ac 2 -b:a 160k -shortest -t 2 -movflags +faststart   "$tmp/pip-with-music.mp4"
+test -s "$tmp/pip-with-music.mp4"
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$tmp/pip-with-music.mp4")" = "h264"
+test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$tmp/pip-with-music.mp4")" = "aac"
+ffmpeg -hide_banner -loglevel error -i "$tmp/pip-with-music.mp4" -f null -
+echo "PASS: independent picture-in-picture video and music mixed to H264/AAC"
