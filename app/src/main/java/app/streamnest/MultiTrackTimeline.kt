@@ -47,7 +47,7 @@ internal fun MultiTrackTimeline(
     brightness: Float,
     audioVolume: Float,
     onTimelineChange: (TimelineSequence) -> Unit,
-    onTrackEdit: (TimelineClip) -> Unit = {},
+    onTrackEdit: (String, TimelineClip?) -> Unit = { _, _ -> },
 ) {
     val lanes = listOf(
         Triple("VIDEO", TrackType.VIDEO, Color(0xFF2374D9)),
@@ -156,7 +156,7 @@ internal fun MultiTrackTimeline(
                     val next = timeline.trim(selected.id, value.toDouble().coerceIn(
                         0.0, (selected.endSeconds - 0.1).coerceAtLeast(0.0)), selected.endSeconds)
                     onTimelineChange(next)
-                    next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                    next.clips.firstOrNull { it.id == selected.id }?.let { onTrackEdit(it.id, it) }
                 },
                 valueRange = 0f..(selected.endSeconds - 0.1).toFloat().coerceAtLeast(0.1f),
                 modifier = Modifier.fillMaxWidth().height(26.dp)
@@ -187,7 +187,7 @@ internal fun MultiTrackTimeline(
                     onClick = {
                         val next = timeline.remove(selected.id)
                         onTimelineChange(next)
-                        onTrackEdit(selected.copy(durationSeconds = -1.0))
+                        onTrackEdit(selected.id, null)
                         selectedClipId = "color-effects"
                     }, modifier = Modifier.weight(1f)
                 ) { Text("Remove track", fontSize = 9.sp) }
