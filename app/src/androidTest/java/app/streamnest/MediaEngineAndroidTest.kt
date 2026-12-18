@@ -52,7 +52,15 @@ class MediaEngineAndroidTest {
                 outputHeight = 0, pictureInPicturePath = overlay.absolutePath,
                 musicPath = music.absolutePath,
                 pictureInPictureStartSeconds = 0.1,
-                pictureInPictureEndSeconds = 0.7
+                pictureInPictureEndSeconds = 0.7,
+                pictureInPictureXFrames = listOf(
+                    TimelineKeyframe(0.0, 0.1), TimelineKeyframe(0.9, 0.8)),
+                extraVideoOverlays = listOf(VideoOverlayLayer(
+                    id = "overlay-2", path = overlay.absolutePath,
+                    x = 0.2, y = 0.55, width = 0.25,
+                    startSeconds = 0.2, endSeconds = 0.7
+                )),
+                musicEndSeconds = 0.7
             )
             withTimeout(120_000) { editVideo(source, resultFile, options) {} }
             verifyEditorCompatibleMp4(resultFile, requireAudio = true)
