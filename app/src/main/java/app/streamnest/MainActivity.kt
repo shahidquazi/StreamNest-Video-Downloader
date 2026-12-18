@@ -893,7 +893,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                     if (playing && kotlin.math.abs(timeline.playheadSeconds - position) > 0.12)
                                         timeline = timeline.seek(position)
                                 },
-                                volume = if (mute) 0f else liveVolume
+                                volume = if (mute) 0f else liveVolume,
+                                rotation = rotate, flipHorizontal = hflip,
+                                flipVertical = vflip, cropAspect = cropAspect
                             )
                         } else {
                             LocalVideoPreview(source!!)
