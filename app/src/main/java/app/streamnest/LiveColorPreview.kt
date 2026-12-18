@@ -9,6 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
+import androidx.media3.common.Player
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -68,6 +71,9 @@ internal fun LiveColorVideoPreview(
     tint: Float,
     effect: String,
     modifier: Modifier = Modifier,
+    seekSeconds: Double = 0.0,
+    onPosition: (Double, Boolean) -> Unit = { _, _ -> },
+    volume: Float = 1f,
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
@@ -79,6 +85,18 @@ internal fun LiveColorVideoPreview(
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
+    val latestOnPosition = rememberUpdatedState(onPosition)
+    LaunchedEffect(player, seekSeconds) {
+        val desired = (seekSeconds.coerceAtLeast(0.0) * 1000.0).toLong()
+        if (kotlin.math.abs(player.currentPosition - desired) > 120L) player.seekTo(desired)
+    }
+    LaunchedEffect(player, volume) { player.volume = volume.coerceIn(0f, 2f) }
+    LaunchedEffect(player) {
+        while (true) {
+            latestOnPosition.value(player.currentPosition / 1000.0, player.isPlaying)
+            delay(150)
+        }
+    }
     LaunchedEffect(player, brightness, contrast, saturation, temperature, tint, effect) {
         player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect))
     }
@@ -94,4 +112,85 @@ internal fun LiveColorVideoPreview(
         modifier = modifier.fillMaxWidth().height(190.dp)
             .clip(RoundedCornerShape(16.dp)).background(Color.Black),
     )
+}
+
+
+/** Playback-synchronised second video layer. Never imports the overlay's audio. */
+@Composable
+@OptIn(UnstableApi::class)
+internal fun LivePipVideoPreview(
+    file: File,
+    sourcePositionSeconds: Double,
+    playing: Boolean,
+    startSeconds: Double,
+    endSeconds: Double?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val player = remember(file.absolutePath) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            prepare()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    val visible = sourcePositionSeconds >= startSeconds &&
+        (endSeconds == null || sourcePositionSeconds < endSeconds)
+    LaunchedEffect(player, sourcePositionSeconds, playing, visible, startSeconds) {
+        if (!visible) {
+            player.pause()
+        } else {
+            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+            val desired = ((sourcePositionSeconds - startSeconds).coerceAtLeast(0.0) * 1000.0).toLong() % duration
+            if (kotlin.math.abs(player.currentPosition - desired) > 250L) player.seekTo(desired)
+            player.playWhenReady = playing
+        }
+    }
+    if (visible) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.player = player
+                }
+            },
+            update = { it.player = player },
+            modifier = modifier.background(Color.Black)
+        )
+    }
+}
+
+/** Separate music track: local, synchronised, and volume adjustable in live preview. */
+@Composable
+internal fun LiveMusicPreview(
+    file: File,
+    sourcePositionSeconds: Double,
+    playing: Boolean,
+    startSeconds: Double,
+    volume: Float,
+) {
+    val context = LocalContext.current
+    val player = remember(file.absolutePath) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            prepare()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(player, sourcePositionSeconds, startSeconds, playing, volume) {
+        val active = sourcePositionSeconds >= startSeconds
+        player.volume = volume.coerceIn(0f, 1f)
+        if (!active) {
+            player.pause()
+        } else {
+            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+            val desired = ((sourcePositionSeconds - startSeconds) * 1000.0).toLong().coerceAtLeast(0L) % duration
+            if (kotlin.math.abs(player.currentPosition - desired) > 300L) player.seekTo(desired)
+            player.playWhenReady = playing
+        }
+    }
 }
