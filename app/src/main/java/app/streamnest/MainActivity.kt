@@ -891,6 +891,11 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                     overlayEnd = clip.endSeconds.toString()
                                 }
                             }
+                            "background-music" -> {
+                                if (clip == null) musicFile = null else {
+                                    musicStart = clip.inSeconds.toString()
+                                }
+                            }
                             else -> {
                                 if (trackId.startsWith("pip-extra-")) {
                                     extraOverlays = if (clip == null)
@@ -900,11 +905,6 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                             startSeconds = clip.inSeconds, endSeconds = clip.endSeconds
                                         ) else layer
                                     }
-                                }
-                            }
-                            "background-music" -> {
-                                if (clip == null) musicFile = null else {
-                                    musicStart = clip.inSeconds.toString()
                                 }
                             }
                         }
