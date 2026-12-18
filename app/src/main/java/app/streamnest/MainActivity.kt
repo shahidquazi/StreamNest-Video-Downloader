@@ -588,6 +588,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var musicVolume by remember { mutableFloatStateOf(0.55f) }
     var musicStart by remember { mutableStateOf("0") }
     var pipFile by remember { mutableStateOf<File?>(null) }
+    var extraOverlays by remember { mutableStateOf(emptyList<VideoOverlayLayer>()) }
     var pipStart by remember { mutableStateOf("0") }
     var pipEnd by remember { mutableStateOf("") }
     var pipX by remember { mutableFloatStateOf(0.70f) }
@@ -636,9 +637,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     val latestSource by rememberUpdatedState(source)
     val latestMusic by rememberUpdatedState(musicFile)
     val latestPip by rememberUpdatedState(pipFile)
+    val latestExtraOverlays by rememberUpdatedState(extraOverlays)
     DisposableEffect(Unit) {
         onDispose {
-            listOfNotNull(latestPreview, latestSource, latestMusic, latestPip).forEach { file ->
+            (listOfNotNull(latestPreview, latestSource, latestMusic, latestPip) + latestExtraOverlays.map { File(it.path) }).forEach { file ->
                 runCatching {
                     val cacheRoot = context.cacheDir.canonicalFile
                     val candidate = file.canonicalFile
@@ -687,7 +689,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0,
         timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty(),
         pipFile?.absolutePath, pipX.toDouble(), pipY.toDouble(), pipWidth.toDouble(),
-        pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull()
+        pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull(), extraOverlays
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -719,6 +721,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         pipWidth = value.pictureInPictureWidth.toFloat()
         pipStart = value.pictureInPictureStartSeconds.toString()
         pipEnd = value.pictureInPictureEndSeconds?.toString().orEmpty()
+        extraOverlays = value.extraVideoOverlays
         timeline.clips.firstOrNull { it.id == "source-audio" }?.let { clip ->
             timeline = timeline.update(clip.copy(keyframes = value.volumeFrames))
         }
@@ -743,6 +746,18 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             }.getOrNull()
         }?.takeIf { it.isFinite() && it > 0.1 } ?: 60.0
         timeline = TimelineSequence.default(duration)
+    }
+    LaunchedEffect(extraOverlays, timeline.durationSeconds) {
+        val old = timeline.clips.filter { it.id.startsWith("pip-extra-") }
+        old.forEach { timeline = timeline.remove(it.id) }
+        extraOverlays.forEach { layer ->
+            val begin = layer.startSeconds.coerceIn(0.0,
+                (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
+            val finish = (layer.endSeconds ?: timeline.durationSeconds)
+                .coerceIn(begin + 0.1, timeline.durationSeconds)
+            timeline = timeline.add(TimelineClip(layer.id, TrackType.VIDEO,
+                layer.path, begin, finish - begin))
+        }
     }
     LaunchedEffect(pipFile?.absolutePath, pipStart, pipEnd, timeline.durationSeconds) {
         timeline = timeline.remove("pip-video")
@@ -785,6 +800,25 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 message = "AI model import failed"
             } finally {
                 busy = false
+            }
+        }
+    }
+    val extraOverlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && extraOverlays.size < 3) scope.launch {
+            try {
+                val copied = withContext(Dispatchers.IO) {
+                    copyPickedVideo(context, uri, File(context.cacheDir, "video-track-${System.nanoTime()}.mp4"))
+                }
+                val layer = VideoOverlayLayer(
+                    "pip-extra-${System.nanoTime()}",
+                    copied.absolutePath,
+                    x = 0.05 + 0.20 * extraOverlays.size,
+                    y = 0.05 + 0.15 * extraOverlays.size
+                )
+                extraOverlays = extraOverlays + layer
+                error = ""
+            } catch (e: Exception) {
+                error = friendlyError(e.localizedMessage.orEmpty())
             }
         }
     }
@@ -857,6 +891,17 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                     overlayEnd = clip.endSeconds.toString()
                                 }
                             }
+                            else -> {
+                                if (trackId.startsWith("pip-extra-")) {
+                                    extraOverlays = if (clip == null)
+                                        extraOverlays.filterNot { it.id == trackId }
+                                    else extraOverlays.map { layer ->
+                                        if (layer.id == trackId) layer.copy(
+                                            startSeconds = clip.inSeconds, endSeconds = clip.endSeconds
+                                        ) else layer
+                                    }
+                                }
+                            }
                             "background-music" -> {
                                 if (clip == null) musicFile = null else {
                                     musicStart = clip.inSeconds.toString()
@@ -914,6 +959,18 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                 modifier = Modifier.offset(x = left, y = top)
                                     .width(width).height(displayHeight)
                                     .clip(RoundedCornerShape(6.dp))
+                            )
+                        }
+                        extraOverlays.forEach { layer ->
+                            val width = maxWidth * layer.width.toFloat().coerceIn(.10f, .75f)
+                            val left = (maxWidth - width) * layer.x.toFloat().coerceIn(0f, .9f)
+                            val height = 190.dp * layer.width.toFloat().coerceIn(.10f, .75f)
+                            val top = (190.dp - height) * layer.y.toFloat().coerceIn(0f, .9f)
+                            LivePipVideoPreview(
+                                File(layer.path), previewPosition, previewPlaying,
+                                layer.startSeconds, layer.endSeconds,
+                                modifier = Modifier.offset(x = left, y = top).width(width)
+                                    .height(height).clip(RoundedCornerShape(6.dp))
                             )
                         }
                         musicFile?.let { audio ->
@@ -1344,6 +1401,38 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    OutlinedButton(
+                        onClick = { extraOverlayPicker.launch("video/*") },
+                        enabled = !busy && (if (pipFile != null) extraOverlays.size < 3 else extraOverlays.size < 3),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Add, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Add video layer (${extraOverlays.size + (if (pipFile != null) 1 else 0)} / 4)")
+                    }
+                    extraOverlays.forEach { layer ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(File(layer.path).name, Modifier.weight(1f),
+                                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconButton(onClick = {
+                                    extraOverlays = extraOverlays.filterNot { it.id == layer.id }
+                                }, enabled = !busy) { Icon(Icons.Filled.Close, "Remove video layer") }
+                            }
+                            SliderSetting("Layer width", layer.width.toFloat(), .1f..0.75f,
+                                { v -> extraOverlays = extraOverlays.map {
+                                    if (it.id == layer.id) it.copy(width = v.toDouble()) else it
+                                } }, accent, "${(layer.width * 100).toInt()}%")
+                            SliderSetting("Layer X", layer.x.toFloat(), 0f..0.9f,
+                                { v -> extraOverlays = extraOverlays.map {
+                                    if (it.id == layer.id) it.copy(x = v.toDouble()) else it
+                                } }, accent, "${(layer.x * 100).toInt()}%")
+                            SliderSetting("Layer Y", layer.y.toFloat(), 0f..0.9f,
+                                { v -> extraOverlays = extraOverlays.map {
+                                    if (it.id == layer.id) it.copy(y = v.toDouble()) else it
+                                } }, accent, "${(layer.y * 100).toInt()}%")
+                        }
+                    }
                     Text("Video Overlay · Picture in Picture", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("Independent second video track in the export. Use the 5-second rendered preview for exact placement.",
                         color = Quiet, fontSize = 10.sp)
