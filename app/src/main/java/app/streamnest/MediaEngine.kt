@@ -258,6 +258,17 @@ private fun mediaDuration(file: File): Double? = runCatching {
     readMediaMetadata(file) { retriever -> retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDouble()?.div(1000.0) }
 }.getOrNull()
 
+/** Independent positioned video overlay in a multitrack sequence. */
+internal data class VideoOverlayLayer(
+    val id: String,
+    val path: String,
+    val x: Double = 0.70,
+    val y: Double = 0.07,
+    val width: Double = 0.28,
+    val startSeconds: Double = 0.0,
+    val endSeconds: Double? = null,
+)
+
 internal data class EditSettings(
     val startSeconds: Double,
     val endSeconds: Double?,
@@ -310,6 +321,7 @@ internal data class EditSettings(
     val pictureInPictureWidth: Double = 0.30,
     val pictureInPictureStartSeconds: Double = 0.0,
     val pictureInPictureEndSeconds: Double? = null,
+    val extraVideoOverlays: List<VideoOverlayLayer> = emptyList(),
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -433,9 +445,24 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     require(music == null || (music.isFile && music.length() > 512)) {
         "Background audio file is missing or incomplete."
     }
-    val pip = settings.pictureInPicturePath?.takeIf { it.isNotBlank() }?.let(::File)
-    require(pip == null || (pip.isFile && pip.length() > 4096)) {
-        "Picture-in-picture video is missing or incomplete."
+    val overlays = buildList {
+        settings.pictureInPicturePath?.takeIf { it.isNotBlank() }?.let { path ->
+            add(VideoOverlayLayer(
+                "pip-video", path,
+                settings.pictureInPictureX, settings.pictureInPictureY,
+                settings.pictureInPictureWidth,
+                settings.pictureInPictureStartSeconds, settings.pictureInPictureEndSeconds
+            ))
+        }
+        addAll(settings.extraVideoOverlays)
+    }
+    require(overlays.size <= 4) { "A maximum of 4 independent video overlay layers is supported." }
+    require(overlays.map { it.id }.distinct().size == overlays.size) { "Duplicate overlay track." }
+    overlays.forEach { layer ->
+        val media = File(layer.path)
+        require(media.isFile && media.length() > 4096L) {
+            "Overlay video is missing: ${layer.id}"
+        }
     }
     val hasOriginalAudio = !settings.mute && hasAudio(input)
     val args = mutableListOf("-hide_banner", "-y")
@@ -445,20 +472,27 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds))
     }
     args += listOf("-i", input.absolutePath)
-    if (pip != null) args += listOf("-stream_loop", "-1", "-i", pip.absolutePath)
-    val musicInputIndex = if (pip == null) 1 else 2
+    overlays.forEach { args += listOf("-stream_loop", "-1", "-i", it.path) }
+    val musicInputIndex = 1 + overlays.size
     if (music != null) args += listOf("-stream_loop", "-1", "-i", music.absolutePath)
-    val videoGraph = if (pip == null) null else {
-        val x = settings.pictureInPictureX.coerceIn(0.0, 0.9)
-        val y = settings.pictureInPictureY.coerceIn(0.0, 0.9)
-        val w = settings.pictureInPictureWidth.coerceIn(0.10, 0.75)
-        val begin = settings.pictureInPictureStartSeconds.coerceAtLeast(0.0)
-        val finish = settings.pictureInPictureEndSeconds?.coerceAtLeast(begin + 0.1)
-        val enable = if (finish == null) "gte(t\\,${begin})" else "between(t\\,${begin}\\,${finish})"
-        "[0:v:0]${filters.joinToString(",")}[video_base];" +
-            "[1:v:0]setpts=PTS-STARTPTS,format=rgba[pip_source];" +
-            "[pip_source][video_base]scale2ref=w=main_w*${w}:h=ow/mdar[pip_video][base_reference];" +
-            "[base_reference][pip_video]overlay=x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'[v_final]"
+    val videoGraph = if (overlays.isEmpty()) null else buildString {
+        append("[0:v:0]${filters.joinToString(",")}[base_0]")
+        overlays.forEachIndexed { index, layer ->
+            val inputIndex = index + 1
+            val x = layer.x.coerceIn(0.0, 0.9)
+            val y = layer.y.coerceIn(0.0, 0.9)
+            val width = layer.width.coerceIn(0.10, 0.75)
+            val begin = layer.startSeconds.coerceAtLeast(0.0)
+            val finish = layer.endSeconds?.coerceAtLeast(begin + 0.1)
+            val enable = if (finish == null) "gte(t\\,${begin})" else
+                "between(t\\,${begin}\\,${finish})"
+            append(";[${inputIndex}:v:0]setpts=PTS-STARTPTS,format=rgba[overlay_source_${index}]")
+            append(";[overlay_source_${index}][base_${index}]scale2ref=")
+            append("w=main_w*${width}:h=ow/mdar[overlay_scaled_${index}][base_reference_${index}]")
+            append(";[base_reference_${index}][overlay_scaled_${index}]overlay=")
+            append("x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'")
+            append(if (index == overlays.lastIndex) "[v_final]" else "[base_${index+1}]")
+        }
     }
     if (videoGraph == null) {
         args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0")
