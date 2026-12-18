@@ -173,7 +173,7 @@ internal fun MultiTrackTimeline(
                     val next = timeline.trim(selected.id, selected.inSeconds,
                         value.toDouble().coerceIn(selected.inSeconds + 0.1, timeline.durationSeconds))
                     onTimelineChange(next)
-                    next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                    next.clips.firstOrNull { it.id == selected.id }?.let { onTrackEdit(it.id, it) }
                 },
                 valueRange = (selected.inSeconds + 0.1).toFloat()..timeline.durationSeconds.toFloat().coerceAtLeast((selected.inSeconds + 0.2).toFloat()),
                 modifier = Modifier.fillMaxWidth().height(26.dp)
@@ -185,7 +185,7 @@ internal fun MultiTrackTimeline(
                             .coerceIn(-selected.inSeconds, timeline.durationSeconds - selected.endSeconds)
                         val next = timeline.move(selected.id, selected.inSeconds + moveBy)
                         onTimelineChange(next)
-                        next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                        next.clips.firstOrNull { it.id == selected.id }?.let { onTrackEdit(it.id, it) }
                     }, modifier = Modifier.weight(1f)
                 ) { Text("Move to playhead", fontSize = 9.sp) }
                 OutlinedButton(
