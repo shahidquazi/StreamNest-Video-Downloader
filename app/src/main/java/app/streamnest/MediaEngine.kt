@@ -267,6 +267,7 @@ internal data class VideoOverlayLayer(
     val width: Double = 0.28,
     val startSeconds: Double = 0.0,
     val endSeconds: Double? = null,
+    val xFrames: List<TimelineKeyframe> = emptyList(),
 )
 
 internal data class EditSettings(
@@ -323,6 +324,7 @@ internal data class EditSettings(
     val pictureInPictureEndSeconds: Double? = null,
     val extraVideoOverlays: List<VideoOverlayLayer> = emptyList(),
     val musicEndSeconds: Double? = null,
+    val pictureInPictureXFrames: List<TimelineKeyframe> = emptyList(),
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -452,7 +454,8 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
                 "pip-video", path,
                 settings.pictureInPictureX, settings.pictureInPictureY,
                 settings.pictureInPictureWidth,
-                settings.pictureInPictureStartSeconds, settings.pictureInPictureEndSeconds
+                settings.pictureInPictureStartSeconds, settings.pictureInPictureEndSeconds,
+                settings.pictureInPictureXFrames
             ))
         }
         addAll(settings.extraVideoOverlays)
@@ -487,11 +490,16 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
             val finish = layer.endSeconds?.coerceAtLeast(begin + 0.1)
             val enable = if (finish == null) "gte(t\\,${begin})" else
                 "between(t\\,${begin}\\,${finish})"
+            val xExpression = if (layer.xFrames.isNotEmpty() && sourceDuration != null && sourceDuration > 0.001) {
+                BrightnessTimeline.ffmpegExpression(layer.xFrames, settings.startSeconds,
+                    settings.startSeconds + sourceDuration, x, minimum = 0.0, maximum = 0.9,
+                    timeScale = 1.0 / settings.speed)
+            } else x.toString()
             append(";[${inputIndex}:v:0]setpts=PTS-STARTPTS,format=rgba[overlay_source_${index}]")
             append(";[overlay_source_${index}][base_${index}]scale2ref=")
             append("w=main_w*${width}:h=ow/mdar[overlay_scaled_${index}][base_reference_${index}]")
             append(";[base_reference_${index}][overlay_scaled_${index}]overlay=")
-            append("x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'")
+            append("x='(W-w)*(${xExpression})':y=(H-h)*${y}:eof_action=pass:enable='${enable}'")
             append(if (index == overlays.lastIndex) "[v_final]" else "[base_${index+1}]")
         }
     }
