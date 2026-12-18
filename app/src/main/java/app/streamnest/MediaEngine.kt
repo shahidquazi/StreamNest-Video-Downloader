@@ -456,10 +456,9 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         val finish = settings.pictureInPictureEndSeconds?.coerceAtLeast(begin + 0.1)
         val enable = if (finish == null) "gte(t\\,${begin})" else "between(t\\,${begin}\\,${finish})"
         "[0:v:0]${filters.joinToString(",")}[video_base];" +
-            "[1:v:0]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=rgba," +
-            "scale=iw*min(1\\,${w}*main_w/iw):ih*min(1\\,${w}*main_w/iw)" +
-            "[pip_video];" +
-            "[video_base][pip_video]overlay=x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'[v_final]"
+            "[1:v:0]setpts=PTS-STARTPTS,format=rgba[pip_source];" +
+            "[pip_source][video_base]scale2ref=w=main_w*${w}:h=ow/mdar[pip_video][base_reference];" +
+            "[base_reference][pip_video]overlay=x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'[v_final]"
     }
     if (videoGraph == null) {
         args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0")
