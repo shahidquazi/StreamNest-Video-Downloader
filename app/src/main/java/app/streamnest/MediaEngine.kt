@@ -148,7 +148,7 @@ private fun isSafeForFastRemux(input: File, keepAudio: Boolean): Boolean = runCa
 }.getOrDefault(false)
 
 // Normalize the actual streams, not just the filename/container.
-internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProgress: (Float) -> Unit): File {
+internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, preferFastRemux: Boolean = false, onProgress: (Float) -> Unit): File {
     val target = File(input.parentFile, input.nameWithoutExtension + ".mp4")
     val temp = File(input.parentFile, input.nameWithoutExtension + ".compat.tmp.mp4")
     val expectsAudio = keepAudio && hasAudio(input)
@@ -168,7 +168,7 @@ internal suspend fun normalizeForEditors(input: File, keepAudio: Boolean, onProg
 
     try {
         var converted = false
-        if (isSafeForFastRemux(input, keepAudio)) {
+        if (preferFastRemux && isSafeForFastRemux(input, keepAudio)) {
             try {
                 runFfmpeg(remuxArgs.toTypedArray(), temp, mediaDuration(input), onProgress)
                 verifyEditorCompatibleMp4(temp, expectsAudio)
