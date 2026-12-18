@@ -832,7 +832,33 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { if (source != null) LocalThumb(source!!, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp))) else Box(Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(10.dp)).background(Panel2), contentAlignment = Alignment.Center) { Icon(Icons.Filled.VideoFile, null, tint = accent) }; Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Text(source?.name ?: "Choose a video from Gallery", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold); Text("Source remains untouched; export creates a new MP4.", color = Quiet, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }; OutlinedButton(onClick = { picker.launch("video/*") }) { Text("Choose", fontSize = 10.sp) } } } }
             if (source != null) item {
-                MultiTrackTimeline(timeline, brightness, audioVolume) { timeline = it }
+                MultiTrackTimeline(
+                    timeline = timeline,
+                    brightness = brightness,
+                    audioVolume = audioVolume,
+                    onTimelineChange = { timeline = it },
+                    onTrackEdit = { trackId, clip ->
+                        when (trackId) {
+                            "pip-video" -> {
+                                if (clip == null) pipFile = null else {
+                                    pipStart = clip.inSeconds.toString()
+                                    pipEnd = clip.endSeconds.toString()
+                                }
+                            }
+                            "text-overlay" -> {
+                                if (clip == null) overlayText = "" else {
+                                    overlayStart = clip.inSeconds.toString()
+                                    overlayEnd = clip.endSeconds.toString()
+                                }
+                            }
+                            "background-music" -> {
+                                if (clip == null) musicFile = null else {
+                                    musicStart = clip.inSeconds.toString()
+                                }
+                            }
+                        }
+                    }
+                )
             }
             if (previewResult?.exists() == true) item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
