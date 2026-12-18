@@ -38,6 +38,10 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:compileDebugKotlin
+      - name: Compile Android UI tests (no APK assembly)
+        shell: bash
+        run: ./gradlew --no-daemon :app:compileDebugAndroidTestKotlin
+
       - name: Android lint
         shell: bash
         run: ./gradlew --no-daemon :app:lintDebug
