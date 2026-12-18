@@ -589,6 +589,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var musicStart by remember { mutableStateOf("0") }
     var musicEnd by remember { mutableStateOf("") }
     var pipFile by remember { mutableStateOf<File?>(null) }
+    var pipXFrames by remember { mutableStateOf(emptyList<TimelineKeyframe>()) }
     var extraOverlays by remember { mutableStateOf(emptyList<VideoOverlayLayer>()) }
     var pipStart by remember { mutableStateOf("0") }
     var pipEnd by remember { mutableStateOf("") }
@@ -691,7 +692,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty(),
         pipFile?.absolutePath, pipX.toDouble(), pipY.toDouble(), pipWidth.toDouble(),
         pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull(), extraOverlays,
-        musicEnd.toDoubleOrNull()
+        musicEnd.toDoubleOrNull(), pipXFrames
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -725,6 +726,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         pipStart = value.pictureInPictureStartSeconds.toString()
         pipEnd = value.pictureInPictureEndSeconds?.toString().orEmpty()
         extraOverlays = value.extraVideoOverlays
+        pipXFrames = value.pictureInPictureXFrames
         timeline.clips.firstOrNull { it.id == "source-audio" }?.let { clip ->
             timeline = timeline.update(clip.copy(keyframes = value.volumeFrames))
         }
@@ -759,10 +761,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             val finish = (layer.endSeconds ?: timeline.durationSeconds)
                 .coerceIn(begin + 0.1, timeline.durationSeconds)
             timeline = timeline.add(TimelineClip(layer.id, TrackType.VIDEO,
-                layer.path, begin, finish - begin))
+                layer.path, begin, finish - begin, layer.xFrames))
         }
     }
-    LaunchedEffect(pipFile?.absolutePath, pipStart, pipEnd, timeline.durationSeconds) {
+    LaunchedEffect(pipFile?.absolutePath, pipStart, pipEnd, pipXFrames, timeline.durationSeconds) {
         timeline = timeline.remove("pip-video")
         pipFile?.let { file ->
             val begin = (pipStart.toDoubleOrNull() ?: 0.0)
@@ -770,7 +772,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             val finish = (pipEnd.toDoubleOrNull() ?: timeline.durationSeconds)
                 .coerceIn(begin + 0.1, timeline.durationSeconds)
             timeline = timeline.add(TimelineClip("pip-video", TrackType.VIDEO,
-                file.absolutePath, begin, finish - begin))
+                file.absolutePath, begin, finish - begin, pipXFrames))
         }
     }
     LaunchedEffect(musicFile?.absolutePath, musicStart, musicEnd, timeline.durationSeconds) {
@@ -878,9 +880,22 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     timeline = timeline,
                     brightness = brightness,
                     audioVolume = audioVolume,
-                    onTimelineChange = {
-                        requestedSeek = it.playheadSeconds
-                        timeline = it
+                    onTimelineChange = { updated ->
+                        requestedSeek = updated.playheadSeconds
+                        timeline = updated
+                        updated.clips.firstOrNull { it.id == "pip-video" }?.let { clip ->
+                            if (pipXFrames != clip.keyframes) pipXFrames = clip.keyframes
+                        }
+                        val videoLayers = extraOverlays.map { layer ->
+                            val frames = updated.clips.firstOrNull { it.id == layer.id }?.keyframes
+                            if (frames != null && frames != layer.xFrames)
+                                layer.copy(xFrames = frames) else layer
+                        }
+                        if (videoLayers != extraOverlays) extraOverlays = videoLayers
+                    },
+                    overlayXForTrack = { id ->
+                        if (id == "pip-video") pipX.toDouble()
+                        else extraOverlays.firstOrNull { it.id == id }?.x ?: 0.7
                     },
                     onTrackEdit = { trackId, clip ->
                         when (trackId) {
@@ -955,7 +970,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     if (!showEditedPreview && android.os.Build.VERSION.SDK_INT >= 29) {
                         pipFile?.let { overlay ->
                             val width = maxWidth * pipWidth
-                            val left = (maxWidth - width) * pipX
+                            val animatedX = timeline.clips.firstOrNull { it.id == "pip-video" }
+                                ?.valueAt(previewPosition, pipX.toDouble())?.toFloat() ?: pipX
+                            val left = (maxWidth - width) * animatedX.coerceIn(0f, .9f)
                             val displayHeight = 190.dp * pipWidth
                             val top = (190.dp - displayHeight) * pipY
                             LivePipVideoPreview(
@@ -969,7 +986,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         }
                         extraOverlays.forEach { layer ->
                             val width = maxWidth * layer.width.toFloat().coerceIn(.10f, .75f)
-                            val left = (maxWidth - width) * layer.x.toFloat().coerceIn(0f, .9f)
+                            val animatedX = timeline.clips.firstOrNull { it.id == layer.id }
+                                ?.valueAt(previewPosition, layer.x)?.toFloat() ?: layer.x.toFloat()
+                            val left = (maxWidth - width) * animatedX.coerceIn(0f, .9f)
                             val height = 190.dp * layer.width.toFloat().coerceIn(.10f, .75f)
                             val top = (190.dp - height) * layer.y.toFloat().coerceIn(0f, .9f)
                             LivePipVideoPreview(
