@@ -197,6 +197,7 @@ internal fun LiveMusicPreview(
     playing: Boolean,
     startSeconds: Double,
     volume: Float,
+    endSeconds: Double? = null,
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
@@ -207,8 +208,9 @@ internal fun LiveMusicPreview(
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    LaunchedEffect(player, sourcePositionSeconds, startSeconds, playing, volume) {
-        val active = sourcePositionSeconds >= startSeconds
+    LaunchedEffect(player, sourcePositionSeconds, startSeconds, endSeconds, playing, volume) {
+        val active = sourcePositionSeconds >= startSeconds &&
+            (endSeconds == null || sourcePositionSeconds < endSeconds)
         player.volume = volume.coerceIn(0f, 1f)
         if (!active) {
             player.pause()
