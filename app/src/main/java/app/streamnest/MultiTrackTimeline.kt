@@ -48,11 +48,13 @@ internal fun MultiTrackTimeline(
 ) {
     val lanes = listOf(
         Triple("VIDEO", TrackType.VIDEO, Color(0xFF2374D9)),
+        Triple("OVERLAY", TrackType.VIDEO, Color(0xFF5088C0)),
         Triple("TEXT", TrackType.TEXT, Color(0xFF9C61D5)),
         Triple("AUDIO", TrackType.AUDIO, Color(0xFF24A47E)),
         Triple("MUSIC", TrackType.AUDIO, Color(0xFF176E6F)),
         Triple("EFFECT", TrackType.EFFECT, Color(0xFFE6A525))
-    ).filter { it.first != "MUSIC" || timeline.clips.any { c -> c.id == "background-music" } }
+    ).filter { (it.first != "MUSIC" || timeline.clips.any { c -> c.id == "background-music" }) &&
+        (it.first != "OVERLAY" || timeline.clips.any { c -> c.id == "pip-video" }) }
     var selectedClipId by remember { mutableStateOf("color-effects") }
     val keyframeClip = timeline.clips.firstOrNull {
         it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio")
@@ -65,7 +67,7 @@ internal fun MultiTrackTimeline(
         .background(Color.White).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("Multitrack timeline", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text("VIDEO / TEXT / AUDIO / MUSIC / EFFECT · tap to scrub · add colour keyframes",
+        Text("VIDEO / OVERLAY / TEXT / AUDIO / MUSIC / EFFECT · scrub and edit keyframes",
             fontSize = 9.sp, color = Color(0xFF68798B))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("0:00", fontSize = 10.sp)
@@ -91,13 +93,13 @@ internal fun MultiTrackTimeline(
                             detectTapGestures { position ->
                                 val time = (position.x / size.width.toFloat() * timeline.durationSeconds)
                                     .coerceIn(0.0, timeline.durationSeconds)
-                                selectedClipId = timeline.clipsAt(time, lane).firstOrNull { if (label == "MUSIC") it.id == "background-music" else it.id != "background-music" }?.id ?: selectedClipId
+                                selectedClipId = timeline.clipsAt(time, lane).firstOrNull { when (label) { "MUSIC" -> it.id == "background-music"; "OVERLAY" -> it.id == "pip-video"; "VIDEO" -> it.id != "pip-video"; else -> it.id != "background-music" } }?.id ?: selectedClipId
                                 onTimelineChange(timeline.seek(time))
                             }
                         }
                 ) {
                     val scale = size.width / timeline.durationSeconds.toFloat().coerceAtLeast(0.01f)
-                    timeline.clips.filter { it.track == lane && (if (label == "MUSIC") it.id == "background-music" else it.id != "background-music") }.forEach { clip ->
+                    timeline.clips.filter { it.track == lane && (when (label) { "MUSIC" -> it.id == "background-music"; "OVERLAY" -> it.id == "pip-video"; "VIDEO" -> it.id != "pip-video"; else -> it.id != "background-music" }) }.forEach { clip ->
                         val x = (clip.inSeconds * scale).toFloat().coerceAtLeast(0f)
                         val w = (clip.durationSeconds * scale).toFloat().coerceIn(2f, (size.width - x).coerceAtLeast(2f))
                         drawRoundRect(
