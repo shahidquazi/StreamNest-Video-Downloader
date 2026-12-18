@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ internal fun MultiTrackTimeline(
     brightness: Float,
     audioVolume: Float,
     onTimelineChange: (TimelineSequence) -> Unit,
+    onTrackEdit: (TimelineClip) -> Unit = {},
 ) {
     val lanes = listOf(
         Triple("VIDEO", TrackType.VIDEO, Color(0xFF2374D9)),
@@ -59,6 +62,7 @@ internal fun MultiTrackTimeline(
     val keyframeClip = timeline.clips.firstOrNull {
         it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio")
     }
+    val selected = timeline.clips.firstOrNull { it.id == selectedClipId }
     val keyframeValue = if (selectedClipId == "source-audio")
         audioVolume.toDouble().coerceIn(0.0, 2.0)
     else brightness.toDouble().coerceIn(-0.3, 0.3)
@@ -141,7 +145,55 @@ internal fun MultiTrackTimeline(
                 modifier = Modifier.weight(1f)
             ) { Text("− Keyframe", fontSize = 10.sp) }
         }
-        Text("Select VIDEO effects or AUDIO lane, adjust Brightness or Audio volume, then tap + Keyframe.",
+        if (selected != null && selected.id in setOf("pip-video", "text-overlay", "background-music")) {
+            Text("Selected track: ${selected.id}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("Drag these controls to move or trim the selected clip. Changes affect the final export.",
+                fontSize = 9.sp, color = Color(0xFF68798B))
+            Text("Clip start · ${String.format(Locale.US, "%.1f", selected.inSeconds)}s", fontSize = 10.sp)
+            Slider(
+                value = selected.inSeconds.toFloat(),
+                onValueChange = { value ->
+                    val next = timeline.trim(selected.id, value.toDouble().coerceIn(
+                        0.0, (selected.endSeconds - 0.1).coerceAtLeast(0.0)), selected.endSeconds)
+                    onTimelineChange(next)
+                    next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                },
+                valueRange = 0f..(selected.endSeconds - 0.1).toFloat().coerceAtLeast(0.1f),
+                modifier = Modifier.fillMaxWidth().height(26.dp)
+            )
+            Text("Clip end · ${String.format(Locale.US, "%.1f", selected.endSeconds)}s", fontSize = 10.sp)
+            Slider(
+                value = selected.endSeconds.toFloat(),
+                onValueChange = { value ->
+                    val next = timeline.trim(selected.id, selected.inSeconds,
+                        value.toDouble().coerceIn(selected.inSeconds + 0.1, timeline.durationSeconds))
+                    onTimelineChange(next)
+                    next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                },
+                valueRange = (selected.inSeconds + 0.1).toFloat()..timeline.durationSeconds.toFloat().coerceAtLeast((selected.inSeconds + 0.2).toFloat()),
+                modifier = Modifier.fillMaxWidth().height(26.dp)
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val moveBy = (timeline.playheadSeconds - selected.inSeconds)
+                            .coerceIn(-selected.inSeconds, timeline.durationSeconds - selected.endSeconds)
+                        val next = timeline.move(selected.id, selected.inSeconds + moveBy)
+                        onTimelineChange(next)
+                        next.clips.firstOrNull { it.id == selected.id }?.let(onTrackEdit)
+                    }, modifier = Modifier.weight(1f)
+                ) { Text("Move to playhead", fontSize = 9.sp) }
+                OutlinedButton(
+                    onClick = {
+                        val next = timeline.remove(selected.id)
+                        onTimelineChange(next)
+                        onTrackEdit(selected.copy(durationSeconds = -1.0))
+                        selectedClipId = "color-effects"
+                    }, modifier = Modifier.weight(1f)
+                ) { Text("Remove track", fontSize = 9.sp) }
+            }
+        }
+        Text("Tap a clip to select; EFFECT and original AUDIO support keyframes.",
             fontSize = 9.sp, color = Color(0xFF68798B))
     }
 }
