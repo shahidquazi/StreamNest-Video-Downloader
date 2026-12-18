@@ -3,6 +3,9 @@ package app.streamnest
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
@@ -145,7 +148,19 @@ internal class LaMaInpaint(private val file: File) : AutoCloseable {
         }
 
         val rendered = Bitmap.createBitmap(resultPixels, dimension, dimension, Bitmap.Config.ARGB_8888)
-        val finalBitmap = Bitmap.createScaledBitmap(rendered, frame.width, frame.height, true)
+        // Preserve all original full-resolution pixels outside the selected region.
+        // Previously scaling the entire 512x512 image back caused unintended blur
+        // across the whole video, even where no object was selected.
+        val finalBitmap = frame.copy(Bitmap.Config.ARGB_8888, true)
+            ?: throw IllegalStateException("Unable to allocate output frame.")
+        val src = Rect(left, top, right, bottom)
+        val dest = Rect(
+            (left.toFloat() / dimension * frame.width).toInt(),
+            (top.toFloat() / dimension * frame.height).toInt(),
+            kotlin.math.ceil(right.toDouble() / dimension * frame.width).toInt(),
+            kotlin.math.ceil(bottom.toDouble() / dimension * frame.height).toInt()
+        )
+        Canvas(finalBitmap).drawBitmap(rendered, src, dest, Paint(Paint.FILTER_BITMAP_FLAG))
         rendered.recycle()
         if (scaled != frame) scaled.recycle()
         return finalBitmap
