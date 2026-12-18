@@ -33,6 +33,22 @@ class TimelineModelTest {
         assertEquals(4.0, after.clips.single { it.id == "source-video" }.durationSeconds, 0.0001)
     }
 
+    @Test fun moveAndTrimClipActuallyUpdateTimelineAndPreserveBounds() {
+        val clip = TimelineClip("music-1", TrackType.AUDIO, "music.mp3", 1.0, 4.0)
+            .setKeyframe(1.0, 0.3).setKeyframe(3.0, 0.8)
+        val source = TimelineSequence.default(10.0).add(clip)
+        val moved = source.move("music-1", 4.0)
+        val movedTrack = moved.clips.single { it.id == "music-1" }
+        assertEquals(4.0, movedTrack.inSeconds, 1e-6)
+        assertEquals(6.0, movedTrack.keyframes[1].timeSeconds, 1e-6)
+        val trimmed = moved.trim("music-1", 5.0, 7.0)
+        val newTrack = trimmed.clips.single { it.id == "music-1" }
+        assertEquals(2.0, newTrack.durationSeconds, 1e-6)
+        assertEquals(1, newTrack.keyframes.size)
+        assertFalse(runCatching { trimmed.move("music-1", 9.0) }.isSuccess)
+        assertFalse(runCatching { trimmed.trim("music-1", -1.0, 2.0) }.isSuccess)
+    }
+
     @Test fun cannotAddDuplicateOrOutOfBoundsClip() {
         val timeline = TimelineSequence.default(10.0)
         assertFalse(runCatching { timeline.add(timeline.clips.first()) }.isSuccess)
