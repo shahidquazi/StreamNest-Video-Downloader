@@ -1131,6 +1131,44 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                         fontSize = 10.sp, color = Quiet)
                     Text(if (aiModel != null) "✓ AI model imported" else "Model required: LaMa FP32 ONNX (512 × 512)",
                         fontSize = 11.sp, color = if (aiModel != null) Color(0xFF218D72) else Quiet)
+                    if (aiModel == null) {
+                        Button(
+                            onClick = {
+                                busy = true
+                                error = ""
+                                progress = 0f
+                                message = "Downloading verified 208 MB AI model…"
+                                aiJob = scope.launch {
+                                    try {
+                                        val installed = InpaintModel.download(context) { pct ->
+                                            scope.launch(Dispatchers.Main) {
+                                                progress = pct / 100f
+                                                message = "Downloading AI model ${pct.toInt()}%"
+                                            }
+                                        }
+                                        aiModel = installed
+                                        message = "AI model verified and installed"
+                                        progress = 1f
+                                    } catch (cancelled: CancellationException) {
+                                        message = "AI model download cancelled"
+                                        throw cancelled
+                                    } catch (e: Exception) {
+                                        error = friendlyError(e.localizedMessage.orEmpty())
+                                        message = "AI model download failed"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                            enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = accent)
+                        ) { Icon(Icons.Filled.Download, null); Spacer(Modifier.width(6.dp)); Text("Download verified AI model (~208 MB)") }
+                        if (aiJob?.isActive == true) {
+                            OutlinedButton(onClick = { aiJob?.cancel() }, Modifier.fillMaxWidth()) {
+                                Text("Cancel model download")
+                            }
+                        }
+                    }
                     OutlinedButton(onClick = { aiModelPicker.launch("*/*") },
                         modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                         Icon(Icons.Filled.FolderOpen, null)
