@@ -27,6 +27,8 @@ import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -44,8 +46,28 @@ private fun previewColorEffects(
     temperature: Float,
     tint: Float,
     effect: String,
+    rotation: Int,
+    flipHorizontal: Boolean,
+    flipVertical: Boolean,
+    cropAspect: String,
 ): List<Effect> {
     val effects = mutableListOf<Effect>()
+    if (rotation % 360 != 0 || flipHorizontal || flipVertical) {
+        effects += ScaleAndRotateTransformation.Builder()
+            .setRotationDegrees(-rotation.toFloat())
+            .setScale(if (flipHorizontal) -1f else 1f, if (flipVertical) -1f else 1f)
+            .build()
+    }
+    val aspect = when (cropAspect) {
+        "9:16" -> 9f / 16f
+        "16:9" -> 16f / 9f
+        "1:1" -> 1f
+        "4:5" -> 4f / 5f
+        else -> null
+    }
+    if (aspect != null) {
+        effects += Presentation.createForAspectRatio(aspect, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+    }
     if (effect == "Monochrome") effects += RgbFilter.createGrayscaleFilter()
     if (effect == "Soft Glow") effects += GaussianBlur(1.25f)
     if (brightness != 0f) effects += Brightness(brightness.coerceIn(-0.3f, 0.3f))
@@ -74,11 +96,15 @@ internal fun LiveColorVideoPreview(
     seekSeconds: Double = 0.0,
     onPosition: (Double, Boolean) -> Unit = { _, _ -> },
     volume: Float = 1f,
+    rotation: Int = 0,
+    flipHorizontal: Boolean = false,
+    flipVertical: Boolean = false,
+    cropAspect: String = "Original",
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
         ExoPlayer.Builder(context).build().apply {
-            setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect))
+            setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect, rotation, flipHorizontal, flipVertical, cropAspect))
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             prepare()
             playWhenReady = false
@@ -97,8 +123,8 @@ internal fun LiveColorVideoPreview(
             delay(150)
         }
     }
-    LaunchedEffect(player, brightness, contrast, saturation, temperature, tint, effect) {
-        player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect))
+    LaunchedEffect(player, brightness, contrast, saturation, temperature, tint, effect, rotation, flipHorizontal, flipVertical, cropAspect) {
+        player.setVideoEffects(previewColorEffects(brightness, contrast, saturation, temperature, tint, effect, rotation, flipHorizontal, flipVertical, cropAspect))
     }
     AndroidView(
         factory = { ctx ->
