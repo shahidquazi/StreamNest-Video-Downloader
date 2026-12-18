@@ -1,0 +1,55 @@
+name: StreamNest Android Device QA (Manual, No Release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-device-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android toolchain
+        shell: bash
+        run: |
+          chmod +x gradlew
+          SDK_MANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -path '*/bin/sdkmanager' -type f | head -n 1)"
+          test -n "$SDK_MANAGER"
+          yes | "$SDK_MANAGER" --licenses >/dev/null || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Device UI and screenshot tests (emulator only)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+      - name: Collect screenshots and test reports
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci/device-qa
+          adb devices || true
+          adb shell "run-as app.streamnest sh -c 'ls -la files/qa-screenshots/'" || true
+          find app/build -type f \( -name '*.png' -o -name '*.xml' -o -name '*.html' \) -path '*/androidTest/*' -print || true
+      - name: Upload reports only (never distribute app APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StreamNest-1.8-Device-QA-reports
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/
+            ci/device-qa/
+          if-no-files-found: ignore
