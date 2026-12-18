@@ -301,7 +301,7 @@ private fun StreamNestApp(
                                             if (!audioOnly) { status = "Preparing editor-compatible MP4…"; progress = 0f }
                                             withContext(Dispatchers.IO) {
                                                 saved.forEach { file ->
-                                                    val ready = if (audioOnly) file else normalizeForEditors(file, withSound) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }
+                                                    val ready = if (audioOnly) file else normalizeForEditors(file, withSound, prefs.getBoolean("fast-remux", false)) { pct -> scope.launch(Dispatchers.Main) { progress = pct / 100f } }
                                                     publishMedia(context, ready, prefs)
                                                 }
                                             }
@@ -1352,11 +1352,22 @@ private fun SettingsScreen(output: File, prefs: android.content.SharedPreference
     val scope = rememberCoroutineScope()
     var autoPaste by remember { mutableStateOf(prefs.getBoolean("auto-paste", true)) }
     var fastDownload by remember { mutableStateOf(prefs.getBoolean("fast-download", false)) }
+    var fastRemux by remember { mutableStateOf(prefs.getBoolean("fast-remux", false)) }
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) { runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }; prefs.edit().putString("download-tree", uri.toString()).apply() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ScreenTitle("Settings", "Privacy · storage · appearance") }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Auto-paste copied links", Modifier.weight(1f)); Switch(autoPaste, { autoPaste = it; prefs.edit().putBoolean("auto-paste", it).apply() }) } }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Fast segmented download"); Text("Up to 4 concurrent fragments. Turn off if the site rate-limits requests.", fontSize = 10.sp, color = Quiet) }; Switch(fastDownload, { fastDownload = it; prefs.edit().putBoolean("fast-download", it).apply() }) } }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Skip conversion for compatible MP4s")
+                    Text("OFF is recommended: always creates a constant-frame-rate AVC/AAC MP4 for CapCut. ON is faster but may reduce compatibility.",
+                        fontSize = 10.sp, color = Quiet)
+                }
+                Switch(fastRemux, { fastRemux = it; prefs.edit().putBoolean("fast-remux", it).apply() })
+            }
+        }
         item { ToolCard("Accent color", "Choose a live accent for the StreamNest interface", Icons.Filled.Palette, Glows[accentIndex]) { onAccent((accentIndex + 1) % Glows.size) } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { Glows.forEachIndexed { index, color -> Box(Modifier.size(34.dp).clip(CircleShape).background(color).clickable { onAccent(index) }, contentAlignment = Alignment.Center) { if (index == accentIndex) Icon(Icons.Filled.Check, null, tint = Ink, modifier = Modifier.size(18.dp)) } } } }
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp)) { Text("Gallery folder · Movies/Downloaded Videos", fontWeight = FontWeight.Bold, fontSize = 12.sp); Text(output.absolutePath, color = Quiet, fontSize = 9.sp, modifier = Modifier.padding(top = 4.dp)) } }
