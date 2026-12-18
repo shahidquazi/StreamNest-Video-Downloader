@@ -100,6 +100,7 @@ internal fun LiveColorVideoPreview(
     flipHorizontal: Boolean = false,
     flipVertical: Boolean = false,
     cropAspect: String = "Original",
+    playbackSpeed: Float = 1f,
 ) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
@@ -117,6 +118,7 @@ internal fun LiveColorVideoPreview(
         if (kotlin.math.abs(player.currentPosition - desired) > 120L) player.seekTo(desired)
     }
     LaunchedEffect(player, volume) { player.volume = volume.coerceIn(0f, 2f) }
+    LaunchedEffect(player, playbackSpeed) { player.setPlaybackSpeed(playbackSpeed.coerceIn(.25f, 4f)) }
     LaunchedEffect(player) {
         while (true) {
             latestOnPosition.value(player.currentPosition / 1000.0, player.isPlaying)
