@@ -39,7 +39,7 @@ class TimelineResponsiveScreenshotTest {
             screenshotFolder = File(context.getExternalFilesDir(null), "qa-screenshots")
             var timeline by remember { mutableStateOf(TimelineSequence.default(8.0)) }
             Box(Modifier.width(widthDp.dp)) {
-                MultiTrackTimeline(timeline, brightness = 0f, audioVolume = 1f) { timeline = it }
+                MultiTrackTimeline(timeline, brightness = 0f, audioVolume = 1f, onTimelineChange = { timeline = it })
             }
         }
         rule.onNodeWithText("Multitrack timeline").assertIsDisplayed()
