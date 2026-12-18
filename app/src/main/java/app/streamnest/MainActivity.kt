@@ -587,6 +587,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var musicFile by remember { mutableStateOf<File?>(null) }
     var musicVolume by remember { mutableFloatStateOf(0.55f) }
     var musicStart by remember { mutableStateOf("0") }
+    var musicEnd by remember { mutableStateOf("") }
     var pipFile by remember { mutableStateOf<File?>(null) }
     var extraOverlays by remember { mutableStateOf(emptyList<VideoOverlayLayer>()) }
     var pipStart by remember { mutableStateOf("0") }
@@ -689,7 +690,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0,
         timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty(),
         pipFile?.absolutePath, pipX.toDouble(), pipY.toDouble(), pipWidth.toDouble(),
-        pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull(), extraOverlays
+        pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull(), extraOverlays,
+        musicEnd.toDoubleOrNull()
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -715,6 +717,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         musicFile = value.musicPath?.let(::File)
         musicVolume = value.musicVolume.toFloat()
         musicStart = value.musicStartSeconds.toString()
+        musicEnd = value.musicEndSeconds?.toString().orEmpty()
         pipFile = value.pictureInPicturePath?.let(::File)
         pipX = value.pictureInPictureX.toFloat()
         pipY = value.pictureInPictureY.toFloat()
@@ -770,13 +773,15 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 file.absolutePath, begin, finish - begin))
         }
     }
-    LaunchedEffect(musicFile?.absolutePath, musicStart, timeline.durationSeconds) {
+    LaunchedEffect(musicFile?.absolutePath, musicStart, musicEnd, timeline.durationSeconds) {
         timeline = timeline.remove("background-music")
         musicFile?.let { file ->
             val startAt = (musicStart.toDoubleOrNull() ?: 0.0)
                 .coerceIn(0.0, (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
+            val endAt = (musicEnd.toDoubleOrNull() ?: timeline.durationSeconds)
+                .coerceIn(startAt + 0.1, timeline.durationSeconds)
             timeline = timeline.add(TimelineClip("background-music", TrackType.AUDIO,
-                file.absolutePath, startAt, timeline.durationSeconds - startAt))
+                file.absolutePath, startAt, endAt - startAt))
         }
     }
     LaunchedEffect(overlayText, overlayStart, overlayEnd, timeline.durationSeconds) {
@@ -894,6 +899,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             "background-music" -> {
                                 if (clip == null) musicFile = null else {
                                     musicStart = clip.inSeconds.toString()
+                                    musicEnd = clip.endSeconds.toString()
                                 }
                             }
                             else -> {
@@ -977,7 +983,7 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             LiveMusicPreview(
                                 audio, previewPosition, previewPlaying,
                                 musicStart.toDoubleOrNull() ?: 0.0,
-                                musicVolume
+                                musicVolume, musicEnd.toDoubleOrNull()
                             )
                         }
                     }
@@ -1491,7 +1497,11 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             label = { Text("Music starts at (seconds)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true)
-                        Text("The live player currently previews video effects; mixed audio is checked through rendered preview.",
+                        OutlinedTextField(musicEnd, { musicEnd = it }, Modifier.fillMaxWidth(),
+                            label = { Text("Music ends at (seconds, blank = full clip)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true)
+                        Text("The live player previews source audio and music; check the rendered export for exact audio mix.",
                             color = Quiet, fontSize = 10.sp)
                     }
                 }
