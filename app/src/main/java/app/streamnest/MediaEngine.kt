@@ -304,6 +304,12 @@ internal data class EditSettings(
     val musicVolume: Double = 0.55,
     val musicStartSeconds: Double = 0.0,
     val volumeFrames: List<TimelineKeyframe> = emptyList(),
+    val pictureInPicturePath: String? = null,
+    val pictureInPictureX: Double = 0.68,
+    val pictureInPictureY: Double = 0.05,
+    val pictureInPictureWidth: Double = 0.30,
+    val pictureInPictureStartSeconds: Double = 0.0,
+    val pictureInPictureEndSeconds: Double? = null,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -423,22 +429,44 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
         val fade = settings.videoFadeOutSeconds.coerceIn(0.0, minOf(5.0, finishedDuration / 2.0))
         filters += "fade=t=out:st=${(finishedDuration - fade).coerceAtLeast(0.0)}:d=${fade}"
     }
-    val music = settings.musicPath?.takeIf { it.isNotBlank() }?.let { File(it) }
-    require(music == null || (music.exists() && music.isFile && music.length() > 512)) {
+    val music = settings.musicPath?.takeIf { it.isNotBlank() }?.let(::File)
+    require(music == null || (music.isFile && music.length() > 512)) {
         "Background audio file is missing or incomplete."
+    }
+    val pip = settings.pictureInPicturePath?.takeIf { it.isNotBlank() }?.let(::File)
+    require(pip == null || (pip.isFile && pip.length() > 4096)) {
+        "Picture-in-picture video is missing or incomplete."
     }
     val hasOriginalAudio = !settings.mute && hasAudio(input)
     val args = mutableListOf("-hide_banner", "-y")
     if (settings.startSeconds > 0.0)
         args += listOf("-ss", String.format(Locale.US, "%.3f", settings.startSeconds))
-    // Input-side trim is in SOURCE time. Output-side duration is scaled by speed.
     settings.endSeconds?.let { end ->
         args += listOf("-t", String.format(Locale.US, "%.3f", end - settings.startSeconds))
     }
     args += listOf("-i", input.absolutePath)
+    if (pip != null) args += listOf("-stream_loop", "-1", "-i", pip.absolutePath)
+    val musicInputIndex = if (pip == null) 1 else 2
     if (music != null) args += listOf("-stream_loop", "-1", "-i", music.absolutePath)
-    args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
+    val videoGraph = if (pip == null) null else {
+        val x = settings.pictureInPictureX.coerceIn(0.0, 0.9)
+        val y = settings.pictureInPictureY.coerceIn(0.0, 0.9)
+        val w = settings.pictureInPictureWidth.coerceIn(0.10, 0.75)
+        val begin = settings.pictureInPictureStartSeconds.coerceAtLeast(0.0)
+        val finish = settings.pictureInPictureEndSeconds?.coerceAtLeast(begin + 0.1)
+        val enable = if (finish == null) "gte(t\\,${begin})" else "between(t\\,${begin}\\,${finish})"
+        "[0:v:0]${filters.joinToString(",")}[video_base];" +
+            "[1:v:0]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=rgba," +
+            "scale=iw*min(1\\,${w}*main_w/iw):ih*min(1\\,${w}*main_w/iw)" +
+            "[pip_video];" +
+            "[video_base][pip_video]overlay=x=(W-w)*${x}:y=(H-h)*${y}:eof_action=pass:enable='${enable}'[v_final]"
+    }
+    if (videoGraph == null) {
+        args += listOf("-vf", filters.joinToString(","), "-map", "0:v:0")
+    } else {
+        args += listOf("-map", "[v_final]")
+    }
+    args += listOf("-c:v", "libx264", "-preset", "ultrafast", "-crf", settings.crf.toString())
     val sourceAudioFilters = mutableListOf<String>()
     if (settings.speed != 1.0) sourceAudioFilters += "atempo=${settings.speed}"
     if (hasOriginalAudio && settings.volumeFrames.isNotEmpty() &&
@@ -457,7 +485,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     when {
         music != null -> {
             val bgDelayMillis = (settings.musicStartSeconds.coerceIn(0.0, 3600.0) * 1000.0).toLong()
-            val bgFilter = "[1:a:0]aresample=48000,volume=${settings.musicVolume.coerceIn(0.0, 2.0)}" +
+            val bgFilter = "[${musicInputIndex}:a:0]aresample=48000,volume=${settings.musicVolume.coerceIn(0.0, 2.0)}" +
                 ",adelay=${bgDelayMillis}:all=1[music]"
             val audioGraph = if (hasOriginalAudio) {
                 val source = (sourceAudioFilters + "aresample=48000").joinToString(",")
@@ -466,7 +494,8 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
             } else {
                 bgFilter.replace("[music]", "[mixed_audio]")
             }
-            args += listOf("-filter_complex", audioGraph, "-map", "[mixed_audio]",
+            args += listOf("-filter_complex",
+                listOfNotNull(videoGraph, audioGraph).joinToString(";"), "-map", "[mixed_audio]",
                 "-c:a", "aac", "-profile:a", "aac_low",
                 "-ar", "48000", "-ac", "2", "-b:a", "192k")
             // An endlessly looped music track must not extend export beyond the video.
@@ -482,6 +511,9 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
             if (sourceAudioFilters.isNotEmpty())
                 args += listOf("-af", sourceAudioFilters.joinToString(","))
         }
+    }
+    if (pip != null && music == null) {
+        args += listOf("-filter_complex", videoGraph!!)
     }
     args += listOf("-movflags", "+faststart", output.absolutePath)
     try {
