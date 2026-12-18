@@ -12,6 +12,10 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import java.net.HttpURLConnection
+import java.net.URL
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -38,6 +42,96 @@ internal object InpaintModel {
 
     fun installed(context: Context): File? =
         File(context.filesDir, "ai/$MODEL_FILE").takeIf { it.isFile && it.length() > 10_000_000L }
+
+    const val DOWNLOAD_URL = "https://huggingface.co/sapienkit/LaMa-ONNX/resolve/main/lama_fp32.onnx"
+
+    /** User-initiated HTTPS download, strictly checksum-verified before installation. */
+    suspend fun download(context: Context, onProgress: (Float) -> Unit): File =
+        withContext(Dispatchers.IO) {
+            val folder = File(context.filesDir, "ai").apply { mkdirs() }
+            val temp = File(folder, "$MODEL_FILE.download")
+            val target = File(folder, MODEL_FILE)
+            require(folder.usableSpace >= 350_000_000L) {
+                "At least 350 MB free storage is required to install the AI model."
+            }
+            temp.delete()
+            var current: HttpURLConnection? = null
+            try {
+                var url = URL(DOWNLOAD_URL)
+                var redirects = 0
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val connection = (url.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 20_000
+                        readTimeout = 45_000
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "StreamNest-Android/1.8")
+                    }
+                    current = connection
+                    val code = connection.responseCode
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        check(++redirects <= 5) { "AI model download redirected too many times." }
+                        val redirect = connection.getHeaderField("Location")
+                            ?: throw IllegalStateException("AI model download redirect was invalid.")
+                        val next = URL(url, redirect)
+                        require(next.protocol.equals("https", ignoreCase = true)) {
+                            "AI model download attempted an insecure redirect."
+                        }
+                        connection.disconnect()
+                        url = next
+                        continue
+                    }
+                    check(code == 200) {
+                        "AI model server returned HTTP $code."
+                    }
+                    val size = connection.contentLengthLong
+                    check(size <= 350_000_000L || size < 0L) {
+                        "Unexpected AI model file size; refusing download."
+                    }
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var copied = 0L
+                    connection.inputStream.use { input ->
+                        temp.outputStream().use { output ->
+                            val buffer = ByteArray(512 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                copied += count
+                                require(copied <= 350_000_000L) {
+                                    "AI model download exceeded the maximum allowed size."
+                                }
+                                digest.update(buffer, 0, count)
+                                output.write(buffer, 0, count)
+                                if (size > 0L) onProgress((copied * 100.0 / size).toFloat().coerceIn(0f, 99f))
+                            }
+                        }
+                    }
+                    check(copied > 10_000_000L) { "AI model download is incomplete." }
+                    val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+                    check(fingerprint == SHA256) {
+                        "Downloaded AI model checksum did not match the supported version."
+                    }
+                    val ort = OrtEnvironment.getEnvironment()
+                    OrtSession.SessionOptions().use { options ->
+                        ort.createSession(temp.absolutePath, options).use { session ->
+                            require("image" in session.inputNames && "mask" in session.inputNames) {
+                                "Downloaded model has incorrect ONNX input names."
+                            }
+                        }
+                    }
+                    if (target.exists()) target.delete()
+                    check(temp.renameTo(target)) { "Could not install verified model." }
+                    onProgress(100f)
+                    return@withContext target
+                }
+                @Suppress("UNREACHABLE_CODE")
+                error("AI model download could not start.")
+            } finally {
+                current?.disconnect()
+                temp.delete()
+            }
+        }
 
     suspend fun importFile(context: Context, uri: Uri): File = withContext(Dispatchers.IO) {
         val folder = File(context.filesDir, "ai").apply { mkdirs() }
