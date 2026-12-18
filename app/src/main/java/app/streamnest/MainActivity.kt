@@ -584,6 +584,12 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var musicFile by remember { mutableStateOf<File?>(null) }
     var musicVolume by remember { mutableFloatStateOf(0.55f) }
     var musicStart by remember { mutableStateOf("0") }
+    var pipFile by remember { mutableStateOf<File?>(null) }
+    var pipStart by remember { mutableStateOf("0") }
+    var pipEnd by remember { mutableStateOf("") }
+    var pipX by remember { mutableFloatStateOf(0.70f) }
+    var pipY by remember { mutableFloatStateOf(0.07f) }
+    var pipWidth by remember { mutableFloatStateOf(0.28f) }
     var overlayText by remember { mutableStateOf("") }
     var overlayColor by remember { mutableStateOf("white") }
     var overlayFont by remember { mutableStateOf("Sans") }
@@ -626,9 +632,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     val latestPreview by rememberUpdatedState(previewResult)
     val latestSource by rememberUpdatedState(source)
     val latestMusic by rememberUpdatedState(musicFile)
+    val latestPip by rememberUpdatedState(pipFile)
     DisposableEffect(Unit) {
         onDispose {
-            listOfNotNull(latestPreview, latestSource, latestMusic).forEach { file ->
+            listOfNotNull(latestPreview, latestSource, latestMusic, latestPip).forEach { file ->
                 runCatching {
                     val cacheRoot = context.cacheDir.canonicalFile
                     val candidate = file.canonicalFile
@@ -675,7 +682,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         if (brightnessKeyframesEnabled) brightnessKeyframeEnd.toDouble() else null,
         timeline.clips.firstOrNull { it.id == "color-effects" }?.keyframes.orEmpty(),
         musicFile?.absolutePath, musicVolume.toDouble(), musicStart.toDoubleOrNull() ?: 0.0,
-        timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty()
+        timeline.clips.firstOrNull { it.id == "source-audio" }?.keyframes.orEmpty(),
+        pipFile?.absolutePath, pipX.toDouble(), pipY.toDouble(), pipWidth.toDouble(),
+        pipStart.toDoubleOrNull() ?: 0.0, pipEnd.toDoubleOrNull()
     )
     fun restoreEdit(value: EditSettings) {
         start = value.startSeconds.toString()
@@ -701,6 +710,12 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
         musicFile = value.musicPath?.let(::File)
         musicVolume = value.musicVolume.toFloat()
         musicStart = value.musicStartSeconds.toString()
+        pipFile = value.pictureInPicturePath?.let(::File)
+        pipX = value.pictureInPictureX.toFloat()
+        pipY = value.pictureInPictureY.toFloat()
+        pipWidth = value.pictureInPictureWidth.toFloat()
+        pipStart = value.pictureInPictureStartSeconds.toString()
+        pipEnd = value.pictureInPictureEndSeconds?.toString().orEmpty()
         timeline.clips.firstOrNull { it.id == "source-audio" }?.let { clip ->
             timeline = timeline.update(clip.copy(keyframes = value.volumeFrames))
         }
@@ -725,6 +740,17 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
             }.getOrNull()
         }?.takeIf { it.isFinite() && it > 0.1 } ?: 60.0
         timeline = TimelineSequence.default(duration)
+    }
+    LaunchedEffect(pipFile?.absolutePath, pipStart, pipEnd, timeline.durationSeconds) {
+        timeline = timeline.remove("pip-video")
+        pipFile?.let { file ->
+            val begin = (pipStart.toDoubleOrNull() ?: 0.0)
+                .coerceIn(0.0, (timeline.durationSeconds - 0.1).coerceAtLeast(0.0))
+            val finish = (pipEnd.toDoubleOrNull() ?: timeline.durationSeconds)
+                .coerceIn(begin + 0.1, timeline.durationSeconds)
+            timeline = timeline.add(TimelineClip("pip-video", TrackType.VIDEO,
+                file.absolutePath, begin, finish - begin))
+        }
     }
     LaunchedEffect(musicFile?.absolutePath, musicStart, timeline.durationSeconds) {
         timeline = timeline.remove("background-music")
@@ -756,6 +782,21 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 message = "AI model import failed"
             } finally {
                 busy = false
+            }
+        }
+    }
+    val pipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val picked = withContext(Dispatchers.IO) {
+                    copyPickedVideo(context, uri, File(context.cacheDir,
+                        "picture-in-picture-${System.nanoTime()}.mp4"))
+                }
+                pipFile?.takeIf { it.absolutePath.startsWith(context.cacheDir.absolutePath) }?.delete()
+                pipFile = picked
+                error = ""
+            } catch (e: Exception) {
+                error = friendlyError(e.localizedMessage.orEmpty())
             }
         }
     }
@@ -1159,6 +1200,42 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             Spacer(Modifier.width(6.dp))
                             Text("Cancel AI processing")
                         }
+                    }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(12.dp)) {
+                    Text("Video Overlay · Picture in Picture", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Independent second video track in the export. Use the 5-second rendered preview for exact placement.",
+                        color = Quiet, fontSize = 10.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(pipFile?.name ?: "No overlay video selected", Modifier.weight(1f),
+                            fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(onClick = { pipPicker.launch("video/*") }, enabled = !busy) {
+                            Text(if (pipFile == null) "Add" else "Change", fontSize = 10.sp)
+                        }
+                        if (pipFile != null) IconButton(onClick = { pipFile = null }) {
+                            Icon(Icons.Filled.Close, "Remove picture-in-picture video")
+                        }
+                    }
+                    if (pipFile != null) {
+                        SliderSetting("Overlay width", pipWidth, .10f..0.75f,
+                            { pipWidth = it }, accent, "${(pipWidth * 100).toInt()}%")
+                        SliderSetting("Overlay X", pipX, 0f..0.9f,
+                            { pipX = it }, accent, "${(pipX * 100).toInt()}%")
+                        SliderSetting("Overlay Y", pipY, 0f..0.9f,
+                            { pipY = it }, accent, "${(pipY * 100).toInt()}%")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(pipStart, { pipStart = it },
+                                Modifier.weight(1f), singleLine = true,
+                                label = { Text("Start (sec)", fontSize = 10.sp) })
+                            OutlinedTextField(pipEnd, { pipEnd = it },
+                                Modifier.weight(1f), singleLine = true,
+                                label = { Text("End (sec)", fontSize = 10.sp) })
+                        }
+                        Text("The second track loops when necessary. Its audio is not mixed; use Background Music for that.",
+                            fontSize = 10.sp, color = Quiet)
                     }
                 }
             }
