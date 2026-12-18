@@ -558,7 +558,7 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
                 args += listOf("-af", sourceAudioFilters.joinToString(","))
         }
     }
-    if (pip != null && music == null) {
+    if (videoGraph != null && music == null) {
         args += listOf("-filter_complex", videoGraph!!)
     }
     args += listOf("-movflags", "+faststart", output.absolutePath)
