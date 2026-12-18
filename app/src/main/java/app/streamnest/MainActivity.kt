@@ -572,6 +572,9 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
     var brightnessKeyframesEnabled by remember { mutableStateOf(false) }
     var brightnessKeyframeEnd by remember { mutableFloatStateOf(0f) }
     var timeline by remember { mutableStateOf(TimelineSequence.default(60.0)) }
+    var previewPosition by remember { mutableDoubleStateOf(0.0) }
+    var previewPlaying by remember { mutableStateOf(false) }
+    var requestedSeek by remember { mutableDoubleStateOf(0.0) }
     var contrast by remember { mutableFloatStateOf(if (enhancer) 1.08f else 1f) }
     var saturation by remember { mutableFloatStateOf(1f) }
     var sharpen by remember { mutableFloatStateOf(0f) }
@@ -836,7 +839,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                     timeline = timeline,
                     brightness = brightness,
                     audioVolume = audioVolume,
-                    onTimelineChange = { timeline = it },
+                    onTimelineChange = {
+                        requestedSeek = it.playheadSeconds
+                        timeline = it
+                    },
                     onTrackEdit = { trackId, clip ->
                         when (trackId) {
                             "pip-video" -> {
@@ -869,14 +875,51 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                 Text("Preview shows settings used when it was rendered. Render again after making changes.", fontSize = 10.sp, color = Quiet)
             }
             if (source != null) item {
-                Box(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(16.dp))) {
                     if (showEditedPreview && previewResult?.exists() == true) {
                         LocalVideoPreview(previewResult!!)
                     } else {
                         if (android.os.Build.VERSION.SDK_INT >= 29) {
-                            LiveColorVideoPreview(source!!, brightness, contrast, saturation, temperature, tint, effect)
+                            val liveBrightness = timeline.clips.firstOrNull { it.id == "color-effects" }
+                                ?.valueAt(previewPosition, brightness.toDouble())?.toFloat() ?: brightness
+                            val liveVolume = timeline.clips.firstOrNull { it.id == "source-audio" }
+                                ?.valueAt(previewPosition, audioVolume.toDouble())?.toFloat() ?: audioVolume
+                            LiveColorVideoPreview(
+                                source!!, liveBrightness, contrast, saturation, temperature, tint, effect,
+                                seekSeconds = requestedSeek,
+                                onPosition = { position, playing ->
+                                    previewPosition = position
+                                    previewPlaying = playing
+                                    if (playing && kotlin.math.abs(timeline.playheadSeconds - position) > 0.12)
+                                        timeline = timeline.seek(position)
+                                },
+                                volume = if (mute) 0f else liveVolume
+                            )
                         } else {
                             LocalVideoPreview(source!!)
+                        }
+                    }
+                    if (!showEditedPreview && android.os.Build.VERSION.SDK_INT >= 29) {
+                        pipFile?.let { overlay ->
+                            val width = maxWidth * pipWidth
+                            val left = (maxWidth - width) * pipX
+                            val displayHeight = 190.dp * pipWidth
+                            val top = (190.dp - displayHeight) * pipY
+                            LivePipVideoPreview(
+                                overlay, previewPosition, previewPlaying,
+                                pipStart.toDoubleOrNull() ?: 0.0,
+                                pipEnd.toDoubleOrNull(),
+                                modifier = Modifier.offset(x = left, y = top)
+                                    .width(width).height(displayHeight)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        }
+                        musicFile?.let { audio ->
+                            LiveMusicPreview(
+                                audio, previewPosition, previewPlaying,
+                                musicStart.toDoubleOrNull() ?: 0.0,
+                                musicVolume
+                            )
                         }
                     }
                     if (watermark && patchRegion && !showEditedPreview) Canvas(
@@ -915,7 +958,10 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             drawCircle(Color(0xFFFFD42A), radius = 11.dp.toPx(), center = Offset(x + w, y + h))
                         }
                     }
-                    if (overlayText.isNotBlank() && !showEditedPreview) {
+                    if (overlayText.isNotBlank() && !showEditedPreview &&
+                        previewPosition >= (overlayStart.toDoubleOrNull() ?: 0.0) &&
+                        (overlayEnd.toDoubleOrNull() == null ||
+                            previewPosition <= (overlayEnd.toDoubleOrNull() ?: Double.MAX_VALUE))) {
                         val textAlignment = when (overlayPosition) {
                             "Top" -> Alignment.TopCenter
                             "Left" -> Alignment.CenterStart
