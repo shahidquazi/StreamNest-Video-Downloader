@@ -924,6 +924,33 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                             )
                         }
                     }
+                    if (!showEditedPreview && (vignette || effect == "Film Grain")) {
+                        val grainSeed = (previewPosition * 8.0).toLong()
+                        Canvas(Modifier.fillMaxSize()) {
+                            if (vignette) {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        listOf(Color.Transparent, Color.Transparent,
+                                            Color.Black.copy(alpha = 0.48f)),
+                                        center = center, radius = size.maxDimension * 0.70f
+                                    )
+                                )
+                            }
+                            if (effect == "Film Grain") {
+                                val random = java.util.Random(grainSeed)
+                                repeat(280) {
+                                    val x = random.nextFloat() * size.width
+                                    val y = random.nextFloat() * size.height
+                                    drawCircle(
+                                        if (random.nextBoolean()) Color.White.copy(alpha = .18f)
+                                        else Color.Black.copy(alpha = .16f),
+                                        radius = (0.25f + random.nextFloat() * 1.4f).dp.toPx(),
+                                        center = Offset(x, y)
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (watermark && patchRegion && !showEditedPreview) Canvas(
                         modifier = Modifier.fillMaxSize()
                             .onSizeChanged { overlayWidth = it.width.toFloat().coerceAtLeast(1f); overlayHeight = it.height.toFloat().coerceAtLeast(1f) }
