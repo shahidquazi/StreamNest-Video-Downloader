@@ -961,7 +961,8 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                 },
                                 volume = if (mute) 0f else liveVolume,
                                 rotation = rotate, flipHorizontal = hflip,
-                                flipVertical = vflip, cropAspect = cropAspect
+                                flipVertical = vflip, cropAspect = cropAspect,
+                                playbackSpeed = speed
                             )
                         } else {
                             LocalVideoPreview(source!!)
@@ -1004,6 +1005,21 @@ private fun EditorScreen(context: Context, output: File, accent: Color, enhancer
                                 musicStart.toDoubleOrNull() ?: 0.0,
                                 musicVolume, musicEnd.toDoubleOrNull()
                             )
+                        }
+                    }
+                    if (!showEditedPreview && (videoFadeIn > 0f || videoFadeOut > 0f)) {
+                        val outputTime = previewPosition / speed.toDouble().coerceAtLeast(0.25)
+                        val outputLength = timeline.durationSeconds / speed.toDouble().coerceAtLeast(0.25)
+                        val fadeInAlpha = if (videoFadeIn > 0f)
+                            (1.0 - outputTime / videoFadeIn).coerceIn(0.0, 1.0)
+                        else 0.0
+                        val fadeOutAlpha = if (videoFadeOut > 0f)
+                            ((outputTime - (outputLength - videoFadeOut)) / videoFadeOut)
+                                .coerceIn(0.0, 1.0)
+                        else 0.0
+                        val shade = maxOf(fadeInAlpha, fadeOutAlpha).toFloat()
+                        if (shade > 0f) Canvas(Modifier.fillMaxSize()) {
+                            drawRect(Color.Black.copy(alpha = shade))
                         }
                     }
                     if (!showEditedPreview && (vignette || effect == "Film Grain")) {
