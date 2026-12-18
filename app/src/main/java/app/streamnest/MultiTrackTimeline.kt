@@ -57,7 +57,7 @@ internal fun MultiTrackTimeline(
         Triple("MUSIC", TrackType.AUDIO, Color(0xFF176E6F)),
         Triple("EFFECT", TrackType.EFFECT, Color(0xFFE6A525))
     ).filter { (it.first != "MUSIC" || timeline.clips.any { c -> c.id == "background-music" }) &&
-        (it.first != "OVERLAY" || timeline.clips.any { c -> c.id == "pip-video" }) }
+        (it.first != "OVERLAY" || timeline.clips.any { c -> c.id == "pip-video" || c.id.startsWith("pip-extra-") }) }
     var selectedClipId by remember { mutableStateOf("color-effects") }
     val keyframeClip = timeline.clips.firstOrNull {
         it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio")
@@ -97,7 +97,7 @@ internal fun MultiTrackTimeline(
                             detectTapGestures { position ->
                                 val time = (position.x / size.width.toFloat() * timeline.durationSeconds)
                                     .coerceIn(0.0, timeline.durationSeconds)
-                                selectedClipId = timeline.clipsAt(time, lane).firstOrNull { when (label) { "MUSIC" -> it.id == "background-music"; "OVERLAY" -> it.id == "pip-video"; "VIDEO" -> it.id != "pip-video"; else -> it.id != "background-music" } }?.id ?: selectedClipId
+                                selectedClipId = timeline.clipsAt(time, lane).firstOrNull { when (label) { "MUSIC" -> it.id == "background-music"; "OVERLAY" -> it.id == "pip-video" || it.id.startsWith("pip-extra-"); "VIDEO" -> it.id != "pip-video" && !it.id.startsWith("pip-extra-"); else -> it.id != "background-music" } }?.id ?: selectedClipId
                                 onTimelineChange(timeline.seek(time))
                             }
                         }
@@ -145,7 +145,7 @@ internal fun MultiTrackTimeline(
                 modifier = Modifier.weight(1f)
             ) { Text("− Keyframe", fontSize = 10.sp) }
         }
-        if (selected != null && selected.id in setOf("pip-video", "text-overlay", "background-music")) {
+        if (selected != null && (selected.id in setOf("pip-video", "text-overlay", "background-music") || selected.id.startsWith("pip-extra-"))) {
             Text("Selected track: ${selected.id}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Text("Drag these controls to move or trim the selected clip. Changes affect the final export.",
                 fontSize = 9.sp, color = Color(0xFF68798B))
