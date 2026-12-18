@@ -322,6 +322,7 @@ internal data class EditSettings(
     val pictureInPictureStartSeconds: Double = 0.0,
     val pictureInPictureEndSeconds: Double? = null,
     val extraVideoOverlays: List<VideoOverlayLayer> = emptyList(),
+    val musicEndSeconds: Double? = null,
 )
 
 internal suspend fun editVideo(input: File, output: File, settings: EditSettings, onProgress: (Float) -> Unit) {
@@ -518,8 +519,12 @@ internal suspend fun editVideo(input: File, output: File, settings: EditSettings
     when {
         music != null -> {
             val bgDelayMillis = (settings.musicStartSeconds.coerceIn(0.0, 3600.0) * 1000.0).toLong()
+            val musicDuration = settings.musicEndSeconds?.let { end ->
+                (end - settings.musicStartSeconds).coerceAtLeast(0.1)
+            }
+            val musicTrim = musicDuration?.let { ",atrim=duration=${it}" }.orEmpty()
             val bgFilter = "[${musicInputIndex}:a:0]aresample=48000,volume=${settings.musicVolume.coerceIn(0.0, 2.0)}" +
-                ",adelay=${bgDelayMillis}:all=1[music]"
+                musicTrim + ",adelay=${bgDelayMillis}:all=1[music]"
             val audioGraph = if (hasOriginalAudio) {
                 val source = (sourceAudioFilters + "aresample=48000").joinToString(",")
                 "[0:a:0]${source}[original];${bgFilter};" +
