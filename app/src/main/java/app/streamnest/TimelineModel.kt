@@ -72,6 +72,30 @@ internal data class TimelineSequence(
 
     fun remove(clipId: String) = copy(clips = clips.filterNot { it.id == clipId })
 
+    /**
+     * Edit a lane without destructively altering the original media. Keyframes
+     * outside the new range are removed; timeline bounds are always enforced.
+     */
+    fun trim(clipId: String, newStart: Double, newEnd: Double): TimelineSequence {
+        val clip = clips.single { it.id == clipId }
+        require(newStart.isFinite() && newEnd.isFinite() &&
+            newStart >= 0.0 && newEnd <= durationSeconds && newEnd - newStart >= 0.1) {
+            "Track trim must leave at least 0.1 seconds inside the timeline."
+        }
+        return update(clip.copy(inSeconds = newStart, durationSeconds = newEnd - newStart,
+            keyframes = clip.keyframes.filter { it.timeSeconds in newStart..newEnd }))
+    }
+
+    fun move(clipId: String, newStart: Double): TimelineSequence {
+        val clip = clips.single { it.id == clipId }
+        require(newStart.isFinite() && newStart >= 0.0 &&
+            newStart + clip.durationSeconds <= durationSeconds + 0.00001)
+        val shift = newStart - clip.inSeconds
+        return update(clip.copy(inSeconds = newStart,
+            keyframes = clip.keyframes.map { it.copy(timeSeconds = it.timeSeconds + shift) }))
+    }
+
+
     fun split(clipId: String, second: Double): TimelineSequence {
         val clip = clips.single { it.id == clipId }
         require(second > clip.inSeconds && second < clip.endSeconds)
