@@ -34,15 +34,13 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
-          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+          script: bash ci/run-device-qa.sh
       - name: Collect screenshots and test reports
         if: always()
         shell: bash
         run: |
           mkdir -p ci/device-qa
-          adb devices || true
-          adb shell "run-as app.streamnest sh -c 'ls -la files/qa-screenshots/'" || true
-          find app/build -type f \( -name '*.png' -o -name '*.xml' -o -name '*.html' \) -path '*/androidTest/*' -print || true
+          find ci/device-qa/ -type f -printf "%P %s bytes\\n" || true
       - name: Upload reports only (never distribute app APK)
         if: always()
         uses: actions/upload-artifact@v4
