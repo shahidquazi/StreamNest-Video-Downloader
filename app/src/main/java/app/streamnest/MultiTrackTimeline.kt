@@ -48,6 +48,7 @@ internal fun MultiTrackTimeline(
     audioVolume: Float,
     onTimelineChange: (TimelineSequence) -> Unit,
     onTrackEdit: (String, TimelineClip?) -> Unit = { _, _ -> },
+    overlayXForTrack: (String) -> Double = { 0.7 },
 ) {
     val lanes = listOf(
         Triple("VIDEO", TrackType.VIDEO, Color(0xFF2374D9)),
@@ -60,12 +61,16 @@ internal fun MultiTrackTimeline(
         (it.first != "OVERLAY" || timeline.clips.any { c -> c.id == "pip-video" || c.id.startsWith("pip-extra-") }) }
     var selectedClipId by remember { mutableStateOf("color-effects") }
     val keyframeClip = timeline.clips.firstOrNull {
-        it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio")
+        it.id == selectedClipId && (it.id == "color-effects" || it.id == "source-audio" ||
+            it.id == "pip-video" || it.id.startsWith("pip-extra-"))
     }
     val selected = timeline.clips.firstOrNull { it.id == selectedClipId }
-    val keyframeValue = if (selectedClipId == "source-audio")
-        audioVolume.toDouble().coerceIn(0.0, 2.0)
-    else brightness.toDouble().coerceIn(-0.3, 0.3)
+    val keyframeValue = when {
+        selectedClipId == "source-audio" -> audioVolume.toDouble().coerceIn(0.0, 2.0)
+        selectedClipId == "pip-video" || selectedClipId.startsWith("pip-extra-") ->
+            overlayXForTrack(selectedClipId).coerceIn(0.0, 0.9)
+        else -> brightness.toDouble().coerceIn(-0.3, 0.3)
+    }
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
         .background(Color.White).padding(12.dp),
@@ -193,7 +198,7 @@ internal fun MultiTrackTimeline(
                 ) { Text("Remove track", fontSize = 9.sp) }
             }
         }
-        Text("Tap a clip to select; EFFECT and original AUDIO support keyframes.",
+        Text("Tap a clip: EFFECT, AUDIO and OVERLAY X-position support keyframes.",
             fontSize = 9.sp, color = Color(0xFF68798B))
     }
 }
