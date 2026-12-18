@@ -26,6 +26,15 @@ class BrightnessTimelineTest {
         assertTrue(filter.contains("1.000000"))
     }
 
+    @Test fun positionKeyframesClampToOverlayBoundsAndPlaybackSpeed() {
+        val keys = listOf(TimelineKeyframe(0.0, 0.1), TimelineKeyframe(4.0, 0.8))
+        val filter = BrightnessTimeline.ffmpegExpression(
+            keys, 0.0, 4.0, 0.1, minimum = 0.0, maximum = 0.9, timeScale = 0.5)
+        assertTrue(filter.contains("0.700000"))
+        assertTrue(filter.contains("2.000000"))
+        assertEquals(0.45, BrightnessTimeline.interpolate(keys, 2.0, 0.1), 1e-6)
+    }
+
     @Test fun emptyKeyframesUseFallback() {
         assertEquals("0.150000", BrightnessTimeline.ffmpegExpression(
             emptyList(), 0.0, 4.0, 0.15))
